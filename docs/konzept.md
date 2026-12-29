@@ -10,6 +10,7 @@ Der NanoPi NEO Air mit USB-Shield ersetzt einen Logitech Harmony Hub als eigenst
 - Szenen (bei Harmony „Aktivitäten“) mit festen Abläufen, z. B. „Fernsehen“: Denon an, Quelle SAT, Lautstärke 25, Nvidia Shield an, LG TV an und auf den richtigen HDMI-Eingang
 - Universalfernbedienung per 2,4-GHz-Dongle oder Bluetooth mit hinterlegtem Tasten-Mapping
 - Weboberfläche (responsive, auch am Handy) zum Anlernen von Geräten und Fernbedienungen und zum Definieren von Szenen
+- Oberfläche auf Deutsch und Englisch
 - REST-API mit API-Keys und MQTT für Home Assistant und FHEM
 - Benutzerkonfiguration als Download exportierbar
 - Mitgelieferte Gerätedatenbank
@@ -29,6 +30,7 @@ Der NanoPi NEO Air mit USB-Shield ersetzt einen Logitech Harmony Hub als eigenst
 | Fernbedienung | Zuerst 2,4-GHz-Dongle, danach Bluetooth über USB-BT-Dongle | Dongle braucht kein Pairing; Bluetooth des AP6212 läuft unter Kernel 6.18 nicht (Phase 0) |
 | Anbindung HA/FHEM | REST mit API-Key **und** MQTT (Hub als Client, HA MQTT Discovery) | REST für gezielte Aufrufe, MQTT für sofortige Zustandsmeldungen |
 | Zugang Oberfläche | Ein Admin-Konto, nur im Heimnetz | Kein Zugriff von außen vorgesehen |
+| Sprachen | Oberfläche auf Deutsch und Englisch, Sprache nach dem Browser, umschaltbar | Das Projekt ist öffentlich; Doku, Kommentare und Logs bleiben deutsch |
 | Veröffentlichung | Open Source auf GitHub (`altbrot/RemoteHub`), Lizenz Apache-2.0 | Wie `androidtvremote2`, aus dem die `.proto`-Dateien stammen; Lizenzen der Gerätedatenbank beachten, Updates über GitHub Releases |
 | Harmony | Import von Geräten, Aktivitäten und IR-Codes (Phase 4) | Liefert genau die Codes der vorhandenen Geräte |
 | OTA | Auf App-Ebene mit Versionsverzeichnissen und automatischem Zurückrollen | Ein A/B-Image (RAUC, Mender) ist für ein Community-Board zu aufwendig |
@@ -179,6 +181,8 @@ Das Projekt ist Open Source, deshalb gilt:
 
 **Planänderung (29.12.2026):** Aus Phase 3 und 5 vorgezogen: Einstellungen sichern und laden sowie das Update aus der Oberfläche. Der Code kommt in ein neues, öffentliches GitHub-Repo (ohne die bisherige Historie); GitHub Actions baut, testet und veröffentlicht signierte Releases. Gesucht wird nur auf Knopfdruck.
 
+**Ergänzung (29.12.2026):** Mehrsprachigkeit (Deutsch und Englisch) kommt als eigener Schritt dazu, vorgeschlagen zwischen MQTT und Anmeldung (Abschnitt nach Phase 3).
+
 ### Phase 0 – Test auf echter Hardware (S–M)
 
 Anleitung und Ergebnistabelle: [`docs/phase0.md`](phase0.md). Vorbereitet sind:
@@ -250,14 +254,26 @@ Vorgezogen vor Phase 3 (Planänderung oben). Trägerplatine für den NanoPi NEO 
 
 ### Phase 3 – Anbindung (M)
 
-Zurückgestellt, siehe Planänderung oben. Vorschlag für die Reihenfolge: zuerst MQTT für FHEM (FHEMs `MQTT2_SERVER` als Broker, Autocreate als `MQTT2_DEVICE`, dazu HA Discovery), dann Anmeldung und API-Keys. Export und Import sind vorgezogen (29.12.).
+Zurückgestellt, siehe Planänderung oben. Vorschlag für die Reihenfolge: zuerst MQTT für FHEM (FHEMs `MQTT2_SERVER` als Broker, Autocreate als `MQTT2_DEVICE`, dazu HA Discovery), dann Mehrsprachigkeit (eigener Abschnitt unten), dann Anmeldung und API-Keys. Export und Import sind vorgezogen (29.12.).
 
 - Admin-Login, API-Keys mit Rechten, OpenAPI
 - MQTT mit HA Discovery und Last Will
-- Live-Zustand in der Oberfläche (SignalR)
+- Live-Zustand in der Oberfläche (SignalR, fertig seit Phase 1)
 - Export, Import, automatische Backups (vorgezogen, fertig)
 
 **Fertig, wenn:** HA Szenen und Zustände automatisch anzeigt, FHEM per MQTT oder REST steuern kann, und Export → Neuinstallation → Import dieselbe Konfiguration ergibt.
+
+### Mehrsprachigkeit: Deutsch und Englisch (M)
+
+Aufgenommen am 29.12.2026. Vorschlag: zwischen MQTT und Anmeldung, damit Anmeldung und API-Keys gleich zweisprachig entstehen. Je später, desto mehr Texte sind nachzuziehen.
+
+- **Oberfläche:** Texte aus dem Markup in Ressourcen (`IStringLocalizer`, `.resx`), dazu die eingebauten Texte von MudBlazor (eigener `MudLocalizer`).
+- **Sprache:** nach der Sprache des Browsers (`de*` → Deutsch, sonst Englisch), umschaltbar unter System, gespeichert im Browser. Jedes Handy kann also eine andere Sprache haben.
+- **Texte vom Server:** Fehlermeldungen, Szenen-Fortschritt, Einstellungen, Befehle und Kopplungshinweise der Treiber. Die Oberfläche schickt ihre Sprache mit (`Accept-Language`), der Server antwortet in dieser Sprache. Zu klären: Der Server läuft mit `InvariantGlobalization` (spart Speicher auf dem Pi). Ressourcen nach Sprache gehen dann nur mit `PredefinedCulturesOnly=false`; die Alternative sind Kennungen mit Parametern, die erst die Oberfläche übersetzt.
+- **Nicht übersetzt:** Namen, die der Nutzer vergibt (Geräte, Szenen, Eingänge, Zusatztasten), Logs, Code-Kommentare und die Doku unter `docs/`. Das README bekommt eine englische Fassung.
+- Ein Test prüft, dass jeder Text in beiden Sprachen vorhanden ist.
+
+**Fertig, wenn:** sich die Oberfläche komplett auf Englisch bedienen lässt, auch mit Meldungen vom Server, und die Sprache sich umschalten lässt.
 
 ### Phase 4 – Gerätedatenbank und Migration (M–L)
 

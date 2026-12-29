@@ -9,6 +9,7 @@ Eigenständiger Hub als Ersatz für einen Logitech Harmony Hub:
 - Szenen (Harmony: „Aktivitäten“), z. B. „Fernsehen“: Denon an + SAT + Lautstärke 25, Shield an, LG an + HDMI-Eingang
 - Universalfernbedienung (zuerst 2,4-GHz-Dongle, danach Bluetooth) mit Tasten-Mapping pro Szene
 - Weboberfläche zum Anlernen von Geräten und Fernbedienungen und zum Definieren von Szenen
+- Oberfläche auf Deutsch und Englisch (geplant, Abschnitt „Mehrsprachigkeit“ in `docs/konzept.md`)
 - REST-API mit API-Keys und MQTT (HA Discovery) für Home Assistant und FHEM
 - Komplett lokal, keine Cloud, Open Source auf GitHub
 
