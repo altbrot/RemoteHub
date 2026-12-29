@@ -1,0 +1,281 @@
+@page "/"
+@implements IDisposable
+@inject HubApi Api
+@inject LiveConnection Live
+@inject ISnackbar Snackbar
+
+<PageTitle>RemoteHub</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h5">Szenen</MudText>
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PowerSettingsNew" OnClick="TurnOffAsync"
+               Disabled="_scenes is null">Alles aus</MudButton>
+</MudStack>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+@if (_scenes is null)
+{
+    @if (_error is null)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+}
+else if (_scenes.Count == 0)
+{
+    <MudPaper Class="pa-6" Elevation="1">
+        <MudText Typo="Typo.h6" GutterBottom="true">Noch keine Szenen</MudText>
+        <MudText>
+            Eine Szene schaltet mehrere Geräte auf einmal, z. B. „Fernsehen“: Receiver an auf SAT, Fernseher an auf HDMI 3.
+            Anlegen unter <MudLink Href="szenen">Szenen bearbeiten</MudLink>.
+        </MudText>
+    </MudPaper>
+}
+else
+{
+    <MudGrid Spacing="3">
+        @foreach (var scene in _scenes)
+        {
+            var active = _status.ActiveSceneId == scene.Id;
+            var starting = _status.Running && _status.TargetSceneId == scene.Id;
+            <MudItem xs="6" sm="4" md="3" @key="scene.Id">
+                <MudPaper Class="@($"scene-tile{(active ? " active" : "")}")" Elevation="@(active ? 4 : 1)"
+                          @onclick="() => StartAsync(scene)" role="button" tabindex="0" aria-pressed="@(active ? "true" : "false")"
+                          @onkeydown="e => KeyAsync(e, scene)">
+                    <MudIcon Icon="@SceneIcon.For(scene.Icon)" Size="Size.Large" Color="@(active ? Color.Primary : Color.Default)" />
+                    <MudText Typo="Typo.h6">@scene.Name</MudText>
+                    @if (starting)
+                    {
+                        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="scene-tile-progress" />
+                    }
+                    else if (active)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Primary">aktiv</MudText>
+                    }
+                </MudPaper>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@if (_layout.SceneId is not null)
+{
+    <div class="mt-4">
+        <RemotePanel Layout="_layout" Devices="_devices" />
+    </div>
+}
+
+@if (_status.Tasks.Count > 0 && (_status.Running || _status.HasErrors || _showDetails))
+{
+    <MudPaper Class="pa-4 mt-4" Elevation="1">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+            @if (_status.Running)
+            {
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+            }
+            <MudText Typo="Typo.subtitle1"><b>@StatusTitle</b></MudText>
+            <MudSpacer />
+            @if (!_status.Running && !_status.HasErrors)
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => _showDetails = false" aria-label="Details ausblenden" />
+            }
+        </MudStack>
+        @foreach (var task in _status.Tasks)
+        {
+            <div class="scene-task">
+                <MudIcon Icon="@TaskIcon(task.State)" Color="@TaskColor(task.State)" Size="Size.Small" />
+                <MudText Typo="Typo.body2">
+                    @if (task.Device.Length > 0)
+                    {
+                        <b>@(task.Device + ": ")</b>
+                    }
+                    @task.Action
+                    @if (task.Message is not null)
+                    {
+                        <span class="mud-text-secondary">@(" – " + task.Message)</span>
+                    }
+                </MudText>
+            </div>
+        }
+    </MudPaper>
+}
+else if (_status.Tasks.Count > 0 && _status.FinishedAt is { } finished)
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mt-4">
+        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
+        <MudText Typo="Typo.body2">@StatusTitle, fertig um @finished.ToLocalTime().ToString("HH:mm")</MudText>
+        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => _showDetails = true">Details</MudButton>
+    </MudStack>
+}
+
+@code {
+    private List<SceneInfo>? _scenes;
+    private List<DeviceInfo>? _devices;
+    private RemoteLayout _layout = RemoteLayout.Empty;
+    private SceneStatus _status = SceneStatus.Idle;
+    private string? _error;
+    private bool _showDetails;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Live.SceneStatus += OnSceneStatus;
+        Live.ScenesChanged += OnScenesChanged;
+        Live.DeviceChanged += OnDeviceChanged;
+        Live.DeviceRemoved += OnDeviceRemoved;
+        Live.Reconnected += OnReconnected;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _scenes = await Api.GetScenesAsync();
+            _status = await Api.GetSceneStatusAsync();
+            _devices = await Api.GetDevicesAsync();
+            _layout = await Api.GetRemoteAsync();
+            _error = null;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Hub nicht erreichbar: {ex.Message}";
+        }
+    }
+
+    private string? NameOf(int? sceneId) => _scenes?.FirstOrDefault(s => s.Id == sceneId)?.Name;
+
+    private string StatusTitle => (_status.Running, _status.TargetSceneId, _status.HasErrors) switch
+    {
+        (true, null, _) => "Schalte alles aus …",
+        (true, var id, _) => $"Starte „{NameOf(id)}“ …",
+        (false, null, true) => "Ausschalten mit Fehlern",
+        (false, null, false) => "Alles aus",
+        (false, var id, true) => $"„{NameOf(id)}“ gestartet, mit Fehlern",
+        (false, var id, false) => $"„{NameOf(id)}“ gestartet",
+    };
+
+    private static string TaskIcon(SceneTaskState state) => state switch
+    {
+        SceneTaskState.Running => Icons.Material.Filled.Autorenew,
+        SceneTaskState.Done => Icons.Material.Filled.CheckCircle,
+        SceneTaskState.Failed => Icons.Material.Filled.Error,
+        SceneTaskState.Skipped => Icons.Material.Filled.RemoveCircleOutline,
+        SceneTaskState.Cancelled => Icons.Material.Filled.Block,
+        _ => Icons.Material.Filled.Schedule,
+    };
+
+    private static Color TaskColor(SceneTaskState state) => state switch
+    {
+        SceneTaskState.Running => Color.Primary,
+        SceneTaskState.Done => Color.Success,
+        SceneTaskState.Failed => Color.Error,
+        _ => Color.Default,
+    };
+
+    private async Task StartAsync(SceneInfo scene) => await RunAsync(() => Api.StartSceneAsync(scene.Id));
+
+    private Task TurnOffAsync() => RunAsync(Api.TurnOffAsync);
+
+    private async Task RunAsync(Func<Task<SceneStatus>> start)
+    {
+        try
+        {
+            _status = await start();
+            _showDetails = false;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task KeyAsync(KeyboardEventArgs e, SceneInfo scene)
+    {
+        if (e.Key is "Enter" or " ")
+        {
+            await StartAsync(scene);
+        }
+    }
+
+    private void OnSceneStatus(SceneStatus status) => InvokeAsync(async () =>
+    {
+        var changed = status.ActiveSceneId != _status.ActiveSceneId;
+        _status = status;
+        if (changed)
+        {
+            await LoadLayoutAsync();
+        }
+        StateHasChanged();
+    });
+
+    private void OnScenesChanged() => InvokeAsync(async () =>
+    {
+        try
+        {
+            _scenes = await Api.GetScenesAsync();
+        }
+        catch (Exception)
+        {
+            // Beim nächsten Neuverbinden wird ohnehin neu geladen
+        }
+        await LoadLayoutAsync();
+        StateHasChanged();
+    });
+
+    /// <summary>Tastenbelegung der aktiven Szene; ändert sich mit der Szene und beim Bearbeiten.</summary>
+    private async Task LoadLayoutAsync()
+    {
+        try
+        {
+            _layout = await Api.GetRemoteAsync();
+        }
+        catch (Exception)
+        {
+            // Beim nächsten Neuverbinden wird ohnehin neu geladen
+        }
+    }
+
+    /// <summary>Für die Anzeige der Lautstärke in der Fernbedienung.</summary>
+    private void OnDeviceChanged(DeviceInfo device) => InvokeAsync(() =>
+    {
+        if (_devices is null)
+        {
+            return;
+        }
+        var index = _devices.FindIndex(d => d.Id == device.Id);
+        if (index >= 0)
+        {
+            _devices[index] = device;
+        }
+        else
+        {
+            _devices.Add(device);
+        }
+        StateHasChanged();
+    });
+
+    private void OnDeviceRemoved(int id) => InvokeAsync(async () =>
+    {
+        _devices?.RemoveAll(d => d.Id == id);
+        await LoadLayoutAsync();
+        StateHasChanged();
+    });
+
+    private void OnReconnected() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        Live.SceneStatus -= OnSceneStatus;
+        Live.ScenesChanged -= OnScenesChanged;
+        Live.DeviceChanged -= OnDeviceChanged;
+        Live.DeviceRemoved -= OnDeviceRemoved;
+        Live.Reconnected -= OnReconnected;
+    }
+}

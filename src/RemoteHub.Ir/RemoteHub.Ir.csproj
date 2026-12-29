@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Wird auch im getrimmten Testwerkzeug verwendet -->
+    <IsTrimmable>true</IsTrimmable>
+    <!-- LibraryImport (LIRC-Geräte über libc) -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="RemoteHub.Drivers.Tests" />
+  </ItemGroup>
+
+</Project>

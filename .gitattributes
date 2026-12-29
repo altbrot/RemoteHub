@@ -1,0 +1,11 @@
+# Alles mit LF: Shell-Skripte, systemd-Units und Overlays laufen auf dem Pi.
+* text=auto eol=lf
+
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+*.dtbo binary

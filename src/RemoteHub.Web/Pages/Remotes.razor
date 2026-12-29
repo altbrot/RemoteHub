@@ -1,0 +1,407 @@
+@page "/fernbedienungen"
+@implements IDisposable
+@inject HubApi Api
+@inject LiveConnection Live
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>RemoteHub – Fernbedienungen</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-2">Fernbedienungen</MudText>
+<MudText Typo="Typo.body2" Class="mb-4">
+    USB-Dongles und Bluetooth-Fernbedienungen am Hub. Eine verwendete Fernbedienung gehört dem Hub allein. Ihre Tasten
+    gehen über die Tastenbelegung der aktiven Szene an die Geräte (Szenen bearbeiten → Tasten).
+</MudText>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+@if (_remotes is null)
+{
+    @if (_error is null)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+}
+else if (_remotes.Count == 0)
+{
+    <MudPaper Class="pa-6" Elevation="1">
+        <MudText Typo="Typo.h6" GutterBottom="true">Keine Fernbedienung gefunden</MudText>
+        <MudText>
+            Den USB-Dongle der Fernbedienung am Hub anstecken. Sie erscheint hier nach wenigen Sekunden.
+        </MudText>
+    </MudPaper>
+}
+else
+{
+    <MudGrid>
+        @foreach (var remote in _remotes)
+        {
+            <MudItem xs="12" md="6" @key="remote.Identity">
+                <MudCard Elevation="1" Class="remote-card">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudTooltip Text="@StatusText(remote)">
+                                <MudAvatar Color="@StatusColor(remote)">
+                                    <MudIcon Icon="@Icons.Material.Filled.SettingsRemote" aria-label="@StatusText(remote)" />
+                                </MudAvatar>
+                            </MudTooltip>
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            @if (_renaming == remote.Id && remote.Id is not null)
+                            {
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                    <MudTextField @bind-Value="_newName" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                  MaxLength="100" Immediate="true" AutoFocus="true" OnKeyUp="e => RenameKeyAsync(e, remote)" />
+                                    <MudIconButton Icon="@Icons.Material.Filled.Check" Color="Color.Primary" aria-label="Speichern"
+                                                   OnClick="() => SaveNameAsync(remote)" />
+                                    <MudIconButton Icon="@Icons.Material.Filled.Close" aria-label="Abbrechen" OnClick="() => _renaming = null" />
+                                </MudStack>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.h6">@remote.Name</MudText>
+                            }
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@remote.Bus · @StatusText(remote)</MudText>
+                        </CardHeaderContent>
+                        <CardHeaderActions>
+                            @if (remote.Id is { } id)
+                            {
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="0">
+                                    <MudSwitch T="bool" Value="remote.Enabled" ValueChanged="on => SetEnabledAsync(remote, on)"
+                                               Color="Color.Primary" Disabled="_busy" aria-label="Verwenden" />
+                                    <MudMenu Icon="@Icons.Material.Filled.MoreVert" AriaLabel="Weitere Aktionen" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                                        <MudMenuItem Icon="@Icons.Material.Filled.Keyboard" OnClick="() => EditButtonsAsync(remote)">Tasten belegen</MudMenuItem>
+                                        <MudMenuItem Icon="@Icons.Material.Filled.Edit" OnClick="() => StartRename(remote)">Umbenennen</MudMenuItem>
+                                        <MudMenuItem Icon="@Icons.Material.Filled.Delete" OnClick="() => DeleteAsync(remote)">Nicht mehr verwenden</MudMenuItem>
+                                    </MudMenu>
+                                </MudStack>
+                            }
+                            else
+                            {
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="() => AdoptAsync(remote)">Verwenden</MudButton>
+                            }
+                        </CardHeaderActions>
+                    </MudCardHeader>
+                    <MudCardContent Class="pt-0">
+                        @if (remote.Error is not null)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@remote.Error</MudAlert>
+                        }
+                        @if (remote.Id is null)
+                        {
+                            <MudText Typo="Typo.body2" Class="mb-2">
+                                Erkannt, aber noch nicht verwendet. „Verwenden“ belegt sie exklusiv für den Hub.
+                            </MudText>
+                        }
+                        else if (!remote.Connected)
+                        {
+                            <MudText Typo="Typo.body2" Class="mb-2">
+                                Nicht angesteckt. Sobald sie wieder da ist, verwendet der Hub sie automatisch.
+                            </MudText>
+                        }
+                        else if (remote.Enabled)
+                        {
+                            <MudText Typo="Typo.subtitle2">Zuletzt gedrückt</MudText>
+                            @if (Recent(remote) is { Count: > 0 } recent)
+                            {
+                                <div class="remote-events">
+                                    @foreach (var e in recent)
+                                    {
+                                        <div class="remote-event">
+                                            <span class="remote-event-time">@e.Time.ToLocalTime().ToString("HH:mm:ss")</span>
+                                            <MudChip T="string" Size="Size.Small" Class="remote-button">@e.Button@(e.Long ? " lang" : "")</MudChip>
+                                            @if (e.Error is null)
+                                            {
+                                                <span>@e.Action@(e.Target is null ? "" : " → " + e.Target)</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="mud-warning-text">@ErrorText(e)</span>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Drück eine Taste auf der Fernbedienung.</MudText>
+                            }
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Class="mb-2">Ausgeschaltet: Der Hub wertet die Tasten nicht aus.</MudText>
+                        }
+                        @if (remote.Id is not null)
+                        {
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mt-3">
+                                <MudText Typo="Typo.subtitle2">Eigene Belegung</MudText>
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Keyboard"
+                                           OnClick="() => EditButtonsAsync(remote)">Tasten belegen</MudButton>
+                            </MudStack>
+                            @if (remote.Buttons.Count == 0)
+                            {
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Keine, alle Tasten haben die Standardbelegung.</MudText>
+                            }
+                            else
+                            {
+                                <div class="remote-events">
+                                    @foreach (var mapping in remote.Buttons)
+                                    {
+                                        <div class="remote-event">
+                                            <MudChip T="string" Size="Size.Small" Class="remote-button">@mapping.Button</MudChip>
+                                            <span>
+                                                @RemoteActionText.Describe(mapping.Press, _devices, _scenes)
+                                                @if (mapping.Hold is { } hold)
+                                                {
+                                                    <span class="mud-text-secondary"> · lang: @RemoteActionText.Describe(hold, _devices, _scenes)</span>
+                                                }
+                                            </span>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        }
+                        @if (remote.Interfaces.Count > 0)
+                        {
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                                @remote.Identity · @string.Join(", ", remote.Interfaces.Select(i => $"{i.Name} ({Path(i.Node)})"))
+                            </MudText>
+                        }
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@if (_defaults is { Count: > 0 })
+{
+    <MudExpansionPanels Class="mt-6" Elevation="1">
+        <MudExpansionPanel Text="Standardbelegung">
+            <MudText Typo="Typo.body2" Class="mb-2">
+                Diese Tasten erkennt der Hub ohne Anlernen. Logische Tasten wie „Lauter“ gehen an das Gerät, das die aktive
+                Szene für die Tastengruppe vorsieht. Die Ein/Aus-Taste schaltet alles aus.
+            </MudText>
+            <MudText Typo="Typo.body2" Class="mb-2">
+                Alle übrigen Tasten einer Tastatur (Buchstaben, Leertaste, Rücktaste, Satzzeichen, F-Tasten) gehen unverändert
+                an das Gerät, das die Szene für die Tastatur vorsieht, z. B. die Bluetooth-Tastatur. Mit gehaltener Umschalt-,
+                Strg- oder Alt-Taste gilt das für jede Tastaturtaste, z. B. Umschalt+1 für „!“.
+            </MudText>
+            <MudSimpleTable Dense="true" Hover="true">
+                <thead>
+                    <tr><th>Wirkung</th><th>Tasten (Linux-Tastencode)</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var group in _defaults.GroupBy(d => d.Label))
+                    {
+                        <tr>
+                            <td>@group.Key</td>
+                            <td><span class="remote-codes">@string.Join(", ", group.Select(d => d.Button))</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </MudExpansionPanel>
+    </MudExpansionPanels>
+}
+
+@code {
+    private const int RecentCount = 6;
+    private List<RemoteInfo>? _remotes;
+    private List<RemoteButtonDefault>? _defaults;
+    private List<DeviceInfo>? _devices;
+    private List<SceneInfo>? _scenes;
+
+    private static readonly DialogOptions DialogOptions = new()
+    {
+        MaxWidth = MaxWidth.Medium,
+        FullWidth = true,
+        CloseOnEscapeKey = true,
+    };
+    private readonly Dictionary<int, List<RemoteButtonEvent>> _recent = [];
+    private string? _error;
+    private bool _busy;
+    private int? _renaming;
+    private string _newName = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Live.RemotesChanged += OnRemotesChanged;
+        Live.RemoteButton += OnRemoteButton;
+        Live.Reconnected += OnRemotesChanged;
+        await LoadAsync();
+        try
+        {
+            _defaults = await Api.GetRemoteDefaultsAsync();
+            _devices = await Api.GetDevicesAsync();
+            _scenes = await Api.GetScenesAsync();
+        }
+        catch (Exception)
+        {
+            // Nur zur Anzeige; der Dialog lädt bei Bedarf nach
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _remotes = await Api.GetRemotesAsync();
+            _error = null;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Hub nicht erreichbar: {ex.Message}";
+        }
+    }
+
+    private void OnRemotesChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private void OnRemoteButton(RemoteButtonEvent e) => InvokeAsync(() =>
+    {
+        if (!_recent.TryGetValue(e.RemoteId, out var list))
+        {
+            _recent[e.RemoteId] = list = [];
+        }
+        list.Insert(0, e);
+        if (list.Count > RecentCount)
+        {
+            list.RemoveAt(list.Count - 1);
+        }
+        StateHasChanged();
+    });
+
+    private List<RemoteButtonEvent>? Recent(RemoteInfo remote) => remote.Id is { } id ? _recent.GetValueOrDefault(id) : null;
+
+    private static string StatusText(RemoteInfo remote) => remote switch
+    {
+        { Id: null } => "erkannt",
+        { Connected: false } => "nicht angesteckt",
+        { Enabled: false } => "ausgeschaltet",
+        { Error: not null } => "Problem",
+        _ => "wird verwendet",
+    };
+
+    private static Color StatusColor(RemoteInfo remote) => remote switch
+    {
+        { Id: not null, Enabled: true, Connected: true, Error: not null } => Color.Warning,
+        { Id: not null, Enabled: true, Connected: true } => Color.Success,
+        _ => Color.Default,
+    };
+
+    /// <summary>Mit der Wirkung davor, außer die Meldung nennt sie schon („Die Taste „Rot“ ist … nicht belegt“).</summary>
+    private static string ErrorText(RemoteButtonEvent e) =>
+        e.Action is null || e.Error!.Contains($"„{e.Action}“", StringComparison.Ordinal) ? e.Error! : $"{e.Action}: {e.Error}";
+
+    private static string Path(string node) => node[(node.LastIndexOf('/') + 1)..];
+
+    private async Task AdoptAsync(RemoteInfo remote) => await RunAsync(async () =>
+    {
+        await Api.AdoptRemoteAsync(remote.Identity);
+        Snackbar.Add($"{remote.Name} wird verwendet", Severity.Success);
+    });
+
+    private async Task SetEnabledAsync(RemoteInfo remote, bool enabled) => await RunAsync(async () =>
+        await Api.UpdateRemoteAsync(remote.Id!.Value, new RemoteUpdateRequest(remote.Name, enabled)));
+
+    private async Task EditButtonsAsync(RemoteInfo remote)
+    {
+        try
+        {
+            // Frisch laden: Zusatztasten und Befehle können sich seit dem Öffnen der Seite geändert haben
+            _devices = await Api.GetDevicesAsync();
+            _scenes = await Api.GetScenesAsync();
+            _defaults ??= await Api.GetRemoteDefaultsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Hub nicht erreichbar: {ex.Message}", Severity.Error);
+            return;
+        }
+        var parameters = new DialogParameters<RemoteButtonsDialog>
+        {
+            { d => d.Remote, remote },
+            { d => d.Devices, _devices },
+            { d => d.Scenes, _scenes },
+            { d => d.Defaults, _defaults },
+        };
+        var dialog = await Dialogs.ShowAsync<RemoteButtonsDialog>($"{remote.Name}: Tasten belegen", parameters, DialogOptions);
+        if (await dialog.GetReturnValueAsync<RemoteInfo>() is not null)
+        {
+            Snackbar.Add("Belegung gespeichert", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private void StartRename(RemoteInfo remote)
+    {
+        _renaming = remote.Id;
+        _newName = remote.Name;
+    }
+
+    private async Task RenameKeyAsync(KeyboardEventArgs e, RemoteInfo remote)
+    {
+        if (e.Key == "Enter")
+        {
+            await SaveNameAsync(remote);
+        }
+        else if (e.Key == "Escape")
+        {
+            _renaming = null;
+        }
+    }
+
+    private async Task SaveNameAsync(RemoteInfo remote) => await RunAsync(async () =>
+    {
+        await Api.UpdateRemoteAsync(remote.Id!.Value, new RemoteUpdateRequest(_newName, remote.Enabled));
+        _renaming = null;
+    });
+
+    private async Task DeleteAsync(RemoteInfo remote)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Nicht mehr verwenden?",
+            $"Der Hub gibt „{remote.Name}“ frei und vergisst den Namen. Angesteckt erscheint sie wieder als erkannte Fernbedienung.",
+            yesText: "Nicht mehr verwenden", cancelText: "Abbrechen");
+        if (confirmed == true)
+        {
+            await RunAsync(() => Api.DeleteRemoteAsync(remote.Id!.Value));
+        }
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        try
+        {
+            await action();
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Hub nicht erreichbar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        Live.RemotesChanged -= OnRemotesChanged;
+        Live.RemoteButton -= OnRemoteButton;
+        Live.Reconnected -= OnRemotesChanged;
+    }
+}

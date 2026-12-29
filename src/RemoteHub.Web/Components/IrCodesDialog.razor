@@ -1,0 +1,321 @@
+@inject HubApi Api
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        @if (_hardware is null)
+        {
+            <MudProgressLinear Indeterminate="true" Class="mb-3" />
+        }
+        else
+        {
+            @if (_hardware.Transmitter is null)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">Kein IR-Sender: @_hardware.Error</MudAlert>
+            }
+            else if (_hardware.Receiver is null)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                    Kein IR-Empfänger, Anlernen geht nicht. Codes lassen sich aber eingeben (z. B. Pronto aus einer Datenbank).
+                </MudAlert>
+            }
+            else if (_hardware.Decoders.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                    Die Kernel-Decoder sind aus, angelernt werden Rohdaten. Das funktioniert, Protokoll-Codes sind aber robuster
+                    (udev-Regel aus install.sh).
+                </MudAlert>
+            }
+        }
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_error</MudAlert>
+        }
+
+        @if (_codes.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="mb-3">Noch keine Codes. Unten eine Funktion wählen und anlernen.</MudText>
+        }
+        else
+        {
+            <MudSimpleTable Dense="true" Hover="true" Class="mb-4">
+                <tbody>
+                    @foreach (var entry in _codes)
+                    {
+                        <tr @key="entry.Id">
+                            <td><b>@entry.Label</b><br /><MudText Typo="Typo.caption">@Function(entry.Id)</MudText></td>
+                            <td><MudText Typo="Typo.caption">@entry.Description@(entry.Repeats > 1 ? $", {entry.Repeats}×" : "")</MudText></td>
+                            <td style="white-space: nowrap; text-align: right">
+                                <MudIconButton Icon="@Icons.Material.Filled.Send" Size="Size.Small" Disabled="_busy"
+                                               OnClick="() => TestAsync(entry.Code, entry.Repeats)" aria-label="@($"{entry.Label} senden")" />
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Disabled="_busy"
+                                               OnClick="() => RemoveAsync(entry)" aria-label="@($"{entry.Label} löschen")" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+
+        <MudText Typo="Typo.subtitle1">Taste hinzufügen</MudText>
+        <MudStack Row="true" AlignItems="AlignItems.Start" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+            <div style="flex: 0 1 16rem; min-width: 12rem">
+                <MudSelect T="string" Label="Funktion" Margin="Margin.Dense" Variant="Variant.Outlined"
+                           Value="_function" ValueChanged="SelectFunction" ToStringFunc="FunctionLabel">
+                    <MudSelectItem Value="@IrCommandIds.Power">Ein/Aus (umschalten)</MudSelectItem>
+                    <MudSelectItem Value="@IrCommandIds.PowerOn">Ein</MudSelectItem>
+                    <MudSelectItem Value="@IrCommandIds.PowerOff">Aus</MudSelectItem>
+                    <MudSelectItem Value="@InputFunction">Eingang …</MudSelectItem>
+                    @foreach (var key in RemoteKeys.All)
+                    {
+                        <MudSelectItem Value="key.Id">@KeyLabel(key)</MudSelectItem>
+                    }
+                    <MudSelectItem Value="@CustomFunction">Eigene Taste …</MudSelectItem>
+                </MudSelect>
+            </div>
+            @if (_function is InputFunction or CustomFunction)
+            {
+                <div style="flex: 0 1 14rem; min-width: 10rem">
+                    <MudTextField T="string" Label="@(_function == InputFunction ? "Name des Eingangs" : "Name der Taste")"
+                                  Margin="Margin.Dense" Variant="Variant.Outlined" MaxLength="50" @bind-Value="_name" Immediate="true" />
+                </div>
+            }
+        </MudStack>
+
+        <MudStack Row="true" Spacing="2" Class="mb-2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.SettingsRemote"
+                       OnClick="LearnAsync" Disabled="@(_busy || !CanAdd || _hardware?.Receiver is null)">Anlernen</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Keyboard"
+                       OnClick="() => { _manual = !_manual; _learned = null; }" Disabled="_busy">Code eingeben</MudButton>
+        </MudStack>
+
+        @if (_learning)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+                Jetzt die Taste auf der Originalfernbedienung drücken (Fernbedienung auf den Hub richten, bis 15 s) …
+            </MudAlert>
+            <MudProgressLinear Indeterminate="true" Class="mb-2" />
+        }
+
+        @if (_learned is not null || _manual)
+        {
+            <MudPaper Outlined="true" Class="pa-3 mb-2">
+                @if (_learned is not null)
+                {
+                    <MudText Typo="Typo.body2" Class="mb-2">
+                        Empfangen: <b>@_learned.Description</b>@(_learned.Frames > 1 ? $" ({_learned.Frames} Rahmen mitgeschnitten)" : "")
+                    </MudText>
+                }
+                else
+                {
+                    <MudTextField T="string" Label="Code" Variant="Variant.Outlined" Margin="Margin.Dense" Lines="3" @bind-Value="_code" Immediate="true"
+                                  HelperText="z. B. nec:0x0408, raw:38000:9000 4500 … oder ein Pronto-Code (0000 006D …)" Class="mb-2" />
+                }
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                    <div style="width: 9rem">
+                        <MudNumericField T="int" Label="Wiederholungen" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                         Min="1" Max="10" @bind-Value="_repeats" />
+                    </div>
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Send" Disabled="@(_busy || string.IsNullOrWhiteSpace(_code))"
+                               OnClick="() => TestAsync(_code!, _repeats)">Testen</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Check"
+                               Disabled="@(_busy || string.IsNullOrWhiteSpace(_code) || !CanAdd)" OnClick="AddAsync">Übernehmen</MudButton>
+                </MudStack>
+                @if (_learned?.Raw is { } raw && raw != _code)
+                {
+                    <MudButton Variant="Variant.Text" Size="Size.Small" Class="mt-2" OnClick="() => _code = raw">
+                        Rohdaten statt Protokoll verwenden
+                    </MudButton>
+                }
+            </MudPaper>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Close()">Schließen</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private const string InputFunction = "#input";
+    private const string CustomFunction = "#custom";
+
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired] public DeviceInfo Device { get; set; } = null!;
+
+    private IrHardwareInfo? _hardware;
+    private List<IrCommandCode> _codes = [];
+    private string _function = IrCommandIds.Power;
+    private string? _name;
+    private string? _code;
+    private int _repeats = 1;
+    private IrLearnResponse? _learned;
+    private bool _manual;
+    private bool _learning;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _hardware = await Api.GetIrAsync();
+            _codes = await Api.GetIrCodesAsync(Device.Id);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private bool CanAdd => _function is not (InputFunction or CustomFunction) || !string.IsNullOrWhiteSpace(_name);
+
+    private static string KeyLabel(DeviceCommand key) =>
+        key.Id.StartsWith("Digit", StringComparison.Ordinal) ? $"Ziffer {key.Label}" : key.Label;
+
+    private static string FunctionLabel(string? function) => function switch
+    {
+        null => "",
+        IrCommandIds.Power => "Ein/Aus (umschalten)",
+        IrCommandIds.PowerOn => "Ein",
+        IrCommandIds.PowerOff => "Aus",
+        InputFunction => "Eingang …",
+        CustomFunction => "Eigene Taste …",
+        _ => RemoteKeys.Find(function) is { } key ? KeyLabel(key) : function,
+    };
+
+    /// <summary>Art eines angelernten Codes für die Liste.</summary>
+    private static string Function(string id) => id switch
+    {
+        IrCommandIds.Power => "Ein/Aus (umschalten)",
+        IrCommandIds.PowerOn => "Einschalten",
+        IrCommandIds.PowerOff => "Ausschalten",
+        _ when id.StartsWith(IrCommandIds.InputPrefix, StringComparison.Ordinal) => "Eingang",
+        _ when id.StartsWith(IrCommandIds.CustomPrefix, StringComparison.Ordinal) => "eigene Taste",
+        _ => "Taste",
+    };
+
+    private void SelectFunction(string function)
+    {
+        _function = function;
+        _name = null;
+    }
+
+    /// <summary>Kennung und Name des neuen Codes; eine vorhandene Belegung derselben Funktion wird ersetzt.</summary>
+    private (string Id, string Label) Target()
+    {
+        var name = _name?.Trim() ?? "";
+        return _function switch
+        {
+            InputFunction => (IrCommandIds.InputPrefix + name, name),
+            // Gleicher Name wie eine vorhandene eigene Taste: diese ersetzen
+            CustomFunction => (_codes.FirstOrDefault(c => c.Id.StartsWith(IrCommandIds.CustomPrefix, StringComparison.Ordinal) && c.Label == name)?.Id
+                ?? NextCustomId(), name),
+            IrCommandIds.Power => (IrCommandIds.Power, "Ein/Aus"),
+            IrCommandIds.PowerOn => (IrCommandIds.PowerOn, "Ein"),
+            IrCommandIds.PowerOff => (IrCommandIds.PowerOff, "Aus"),
+            _ => (_function, RemoteKeys.Find(_function)?.Label ?? _function),
+        };
+    }
+
+    private string NextCustomId()
+    {
+        for (var n = 1; ; n++)
+        {
+            var id = $"{IrCommandIds.CustomPrefix}{n}";
+            if (_codes.All(c => c.Id != id))
+            {
+                return id;
+            }
+        }
+    }
+
+    private async Task LearnAsync()
+    {
+        _busy = true;
+        _learning = true;
+        _manual = false;
+        _learned = null;
+        _error = null;
+        StateHasChanged();
+        try
+        {
+            var result = await Api.LearnIrAsync();
+            if (result.Received)
+            {
+                _learned = result;
+                _code = result.Code;
+                _repeats = result.Repeats;
+            }
+            else
+            {
+                _error = "Keine Taste empfangen. Fernbedienung näher an den Hub halten und erneut versuchen.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _learning = false;
+            _busy = false;
+        }
+    }
+
+    private async Task TestAsync(string code, int repeats)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Api.SendIrAsync(code, repeats);
+            Snackbar.Add("Gesendet", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        var (id, label) = Target();
+        var list = _codes.Where(c => c.Id != id).Append(new IrCommandCode(id, label, _code!.Trim(), _repeats)).ToList();
+        if (await SaveAsync(list))
+        {
+            Snackbar.Add($"„{label}“ gespeichert", Severity.Success);
+            _learned = null;
+            _manual = false;
+            _code = null;
+            _name = null;
+            _repeats = 1;
+        }
+    }
+
+    private Task<bool> RemoveAsync(IrCommandCode code) => SaveAsync(_codes.Where(c => c.Id != code.Id).ToList());
+
+    private async Task<bool> SaveAsync(List<IrCommandCode> list)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            _codes = await Api.SetIrCodesAsync(Device.Id, list);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            return false;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

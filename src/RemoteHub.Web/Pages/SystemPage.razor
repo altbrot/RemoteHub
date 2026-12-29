@@ -1,0 +1,144 @@
+@page "/system"
+@using System.Text.Json
+@inject HubApi Api
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>RemoteHub – System</PageTitle>
+
+<MudText Typo="Typo.h5" GutterBottom="true">System</MudText>
+
+<UpdatePanel />
+
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <MudText Typo="Typo.h6">Einstellungen sichern</MudText>
+    <MudText Typo="Typo.body2" Class="mb-2">
+        Lädt Geräte (samt angelernter IR-Codes), Szenen und Fernbedienungen als Datei herunter.
+        Die Kopplung der Bluetooth-Tastatur ist nicht enthalten, sie muss auf einem neuen Hub einmal neu gekoppelt werden.
+    </MudText>
+    <MudCheckBox T="bool" @bind-Value="_withSecrets" Color="Color.Primary" Label="Mit Schlüsseln (Kopplungen von LG und Shield)" />
+    @if (_withSecrets)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+            Mit den Schlüsseln lassen sich die Geräte ohne erneutes Koppeln steuern. Die Datei sicher aufbewahren.
+        </MudAlert>
+    }
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Download"
+               Href="@ExportUrl" UserAttributes="@(new Dictionary<string, object> { ["download"] = "" })">
+        Herunterladen
+    </MudButton>
+</MudPaper>
+
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <MudText Typo="Typo.h6">Einstellungen laden</MudText>
+    <MudText Typo="Typo.body2" Class="mb-2">
+        Ersetzt alle Geräte, Szenen und Fernbedienungen durch die aus der Datei. Der bisherige Stand wird vorher
+        automatisch gesichert. Fehlen in der Datei Schlüssel, bleiben die Kopplungen gleichnamiger Geräte erhalten.
+    </MudText>
+    <InputFile id="config-file" OnChange="OnFileSelectedAsync" accept=".json,application/json" style="display:none" disabled="@_busy" />
+    <MudButton HtmlTag="label" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Upload"
+               Disabled="_busy" UserAttributes="@(new Dictionary<string, object> { ["for"] = "config-file" })">
+        Datei wählen …
+    </MudButton>
+    @if (_busy)
+    {
+        <MudProgressLinear Indeterminate="true" Class="mt-3" />
+    }
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mt-3">@_error</MudAlert>
+    }
+    @if (_result is not null)
+    {
+        <MudAlert Severity="Severity.Success" Class="mt-3">
+            Geladen: @_result.Devices Gerät(e), @_result.Scenes Szene(n), @_result.Remotes Fernbedienung(en).
+            @if (_result.KeptSecrets.Count > 0)
+            {
+                <span>Kopplung beibehalten: @string.Join(", ", _result.KeptSecrets).</span>
+            }
+            Der vorige Stand liegt in @_result.BackupFile.
+        </MudAlert>
+    }
+</MudPaper>
+
+@code {
+    /// <summary>Wie im Hub (<c>ConfigEndpoints.MaxImportBytes</c>).</summary>
+    private const long MaxFileBytes = 10 * 1024 * 1024;
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
+    private bool _withSecrets;
+    private bool _busy;
+    private string? _error;
+    private ConfigRestoreResult? _result;
+
+    private string ExportUrl => _withSecrets ? "api/config/export?secrets=true" : "api/config/export";
+
+    private async Task OnFileSelectedAsync(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        _result = null;
+        string json;
+        ConfigBackup? backup;
+        try
+        {
+            if (e.File.Size > MaxFileBytes)
+            {
+                _error = $"Die Datei ist größer als {MaxFileBytes / 1024 / 1024} MB.";
+                return;
+            }
+            await using var stream = e.File.OpenReadStream(MaxFileBytes);
+            using var reader = new StreamReader(stream);
+            json = await reader.ReadToEndAsync();
+            backup = JsonSerializer.Deserialize<ConfigBackup>(json, Web);
+        }
+        catch (JsonException)
+        {
+            _error = $"„{e.File.Name}“ ist keine Sicherung des RemoteHub.";
+            return;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Datei nicht lesbar: {ex.Message}";
+            return;
+        }
+        if (backup?.Format != ConfigBackup.FormatName)
+        {
+            _error = $"„{e.File.Name}“ ist keine Sicherung des RemoteHub.";
+            return;
+        }
+
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Einstellungen laden",
+            (MarkupString)($"Sicherung vom {backup.CreatedAt.ToLocalTime():dd.MM.yyyy HH:mm} (Version {Encode(ShortVersion(backup.AppVersion))}): " +
+                $"{backup.Devices?.Count ?? 0} Gerät(e), {backup.Scenes?.Count ?? 0} Szene(n), {backup.Remotes?.Count ?? 0} Fernbedienung(en), " +
+                (backup.IncludesSecrets ? "mit Schlüsseln." : "ohne Schlüssel.") +
+                "<br/><br/>Alle Geräte, Szenen und Fernbedienungen werden ersetzt. Eine laufende Szene wird abgebrochen."),
+            yesText: "Laden",
+            cancelText: "Abbrechen");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _result = await Api.ImportConfigAsync(json);
+            Snackbar.Add("Einstellungen geladen", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>„0.2.0+b496e198e7…“ → „0.2.0+b496e19“.</summary>
+    private static string ShortVersion(string? version) =>
+        version?.Split('+') is [var number, { Length: > 7 } commit] ? $"{number}+{commit[..7]}" : version ?? "";
+
+    private static string Encode(string? text) => System.Net.WebUtility.HtmlEncode(text ?? "");
+}

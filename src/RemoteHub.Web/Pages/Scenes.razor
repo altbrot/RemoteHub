@@ -1,0 +1,197 @@
+@page "/szenen"
+@implements IDisposable
+@inject HubApi Api
+@inject LiveConnection Live
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>RemoteHub – Szenen bearbeiten</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h5">Szenen bearbeiten</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+               OnClick="AddAsync" Disabled="_devices is null">Szene hinzufügen</MudButton>
+</MudStack>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+@if (_scenes is null)
+{
+    @if (_error is null)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+}
+else if (_scenes.Count == 0)
+{
+    <MudPaper Class="pa-6" Elevation="1">
+        <MudText Typo="Typo.h6" GutterBottom="true">Noch keine Szenen</MudText>
+        <MudText>
+            Eine Szene legt fest, welche Geräte an sind und auf welchem Eingang und mit welcher Lautstärke.
+            Alle anderen Geräte schaltet sie aus. Über „Szene hinzufügen“ z. B. „Fernsehen“ anlegen.
+        </MudText>
+    </MudPaper>
+}
+else
+{
+    <MudPaper Elevation="1">
+        <MudList T="string" ReadOnly="true">
+            @foreach (var scene in _scenes)
+            {
+                <MudListItem T="string" @key="scene.Id">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+                        <MudIcon Icon="@SceneIcon.For(scene.Icon)" />
+                        <div class="flex-grow-1">
+                            <MudText Typo="Typo.subtitle1">@scene.Name</MudText>
+                            <MudText Typo="Typo.caption">@Summary(scene)</MudText>
+                        </div>
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" OnClick="() => EditAsync(scene)" aria-label="@($"{scene.Name} bearbeiten")" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" OnClick="() => DeleteAsync(scene)" aria-label="@($"{scene.Name} löschen")" />
+                    </MudStack>
+                </MudListItem>
+            }
+        </MudList>
+    </MudPaper>
+}
+
+@code {
+    private List<SceneInfo>? _scenes;
+    private List<DeviceInfo>? _devices;
+    private string? _error;
+
+    private static readonly DialogOptions DialogOptions = new()
+    {
+        MaxWidth = MaxWidth.Medium,
+        FullWidth = true,
+        CloseOnEscapeKey = true,
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Live.ScenesChanged += OnChanged;
+        Live.DeviceChanged += OnDeviceChanged;
+        Live.Reconnected += OnChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _devices = await Api.GetDevicesAsync();
+            _scenes = await Api.GetScenesAsync();
+            _error = null;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Hub nicht erreichbar: {ex.Message}";
+        }
+    }
+
+    /// <summary>„Receiver (SAT, 25) · Fernseher (HDMI 3) · 2 weitere Schritte“</summary>
+    private string Summary(SceneInfo scene)
+    {
+        var parts = scene.Devices.Select(target =>
+        {
+            var device = _devices?.FirstOrDefault(d => d.Id == target.DeviceId);
+            if (device is null)
+            {
+                return "gelöschtes Gerät";
+            }
+            var details = new List<string>();
+            if (target.Input is { } input)
+            {
+                details.Add(device.Capabilities.Inputs.FirstOrDefault(i => string.Equals(i.Id, input, StringComparison.OrdinalIgnoreCase))?.Label ?? input);
+            }
+            if (target.Volume is { } volume)
+            {
+                details.Add($"Lautstärke {volume}");
+            }
+            return details.Count == 0 ? device.Name : $"{device.Name} ({string.Join(", ", details)})";
+        }).ToList();
+        if (scene.Steps.Count > 0)
+        {
+            parts.Add(scene.Steps.Count == 1 ? "1 weiterer Schritt" : $"{scene.Steps.Count} weitere Schritte");
+        }
+        if (scene.Keys.Groups?.Count > 0 || scene.Keys.Overrides?.Count > 0 || scene.Keys.Extras?.Count > 0)
+        {
+            parts.Add("Tasten belegt");
+        }
+        return parts.Count == 0 ? "schaltet alles aus" : string.Join(" · ", parts);
+    }
+
+    private async Task AddAsync()
+    {
+        var parameters = new DialogParameters<SceneDialog> { { d => d.Devices, _devices! } };
+        var dialog = await Dialogs.ShowAsync<SceneDialog>("Szene hinzufügen", parameters, DialogOptions);
+        if (await dialog.GetReturnValueAsync<SceneInfo>() is { } created)
+        {
+            Snackbar.Add($"„{created.Name}“ angelegt", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task EditAsync(SceneInfo scene)
+    {
+        var parameters = new DialogParameters<SceneDialog>
+        {
+            { d => d.Devices, _devices! },
+            { d => d.Scene, scene },
+        };
+        var dialog = await Dialogs.ShowAsync<SceneDialog>($"{scene.Name} bearbeiten", parameters, DialogOptions);
+        if (await dialog.GetReturnValueAsync<SceneInfo>() is { } updated)
+        {
+            Snackbar.Add($"„{updated.Name}“ gespeichert", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task DeleteAsync(SceneInfo scene)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Szene löschen",
+            $"„{scene.Name}“ wirklich löschen?",
+            yesText: "Löschen",
+            cancelText: "Abbrechen");
+        if (confirmed != true)
+        {
+            return;
+        }
+        try
+        {
+            await Api.DeleteSceneAsync(scene.Id);
+            _scenes?.RemoveAll(s => s.Id == scene.Id);
+            Snackbar.Add($"„{scene.Name}“ gelöscht", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private void OnChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    /// <summary>Eingänge mancher Geräte kommen erst nach dem Verbinden (Apps des LG); die Liste aktuell halten.</summary>
+    private void OnDeviceChanged(DeviceInfo device) => InvokeAsync(() =>
+    {
+        if (_devices is not null && _devices.FindIndex(d => d.Id == device.Id) is var index and >= 0)
+        {
+            _devices[index] = device;
+            StateHasChanged();
+        }
+    });
+
+    public void Dispose()
+    {
+        Live.ScenesChanged -= OnChanged;
+        Live.DeviceChanged -= OnDeviceChanged;
+        Live.Reconnected -= OnChanged;
+    }
+}

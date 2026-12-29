@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\RemoteHub.Bluetooth\RemoteHub.Bluetooth.csproj" />
+    <ProjectReference Include="..\RemoteHub.Core\RemoteHub.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="RemoteHub.Drivers.Tests" />
+  </ItemGroup>
+
+</Project>

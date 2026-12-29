@@ -1,0 +1,221 @@
+@page "/geraete"
+@implements IDisposable
+@inject HubApi Api
+@inject LiveConnection Live
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>RemoteHub – Geräte</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h5">Geräte</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+               OnClick="AddAsync" Disabled="_drivers is null">Gerät hinzufügen</MudButton>
+</MudStack>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+@if (_devices is null)
+{
+    @if (_error is null)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+}
+else if (_devices.Count == 0)
+{
+    <MudPaper Class="pa-6" Elevation="1">
+        <MudText Typo="Typo.h6" GutterBottom="true">Noch keine Geräte</MudText>
+        <MudText>
+            Über „Gerät hinzufügen“ ein Gerät anlegen. Zum Ausprobieren ohne Hardware eignet sich das
+            <b>Testgerät</b>: Es merkt sich nur den Zustand und schreibt jeden Befehl ins Log des Hubs.
+        </MudText>
+    </MudPaper>
+}
+else
+{
+    <MudGrid>
+        @foreach (var device in _devices)
+        {
+            <MudItem xs="12" sm="6" lg="4" @key="device.Id">
+                <DeviceCard Device="device" DriverName="@DriverName(device.DriverType)"
+                            OnEdit="() => EditAsync(device)" OnDelete="() => DeleteAsync(device)" OnPair="() => PairAsync(device)"
+                            OnUnpair="() => UnpairAsync(device)" OnIrCodes="() => IrCodesAsync(device)"
+                            OnStateChanged="state => OnDeviceChanged(device with { State = state })" />
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    private List<DeviceInfo>? _devices;
+    private List<DriverInfo>? _drivers;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Live.DeviceChanged += OnDeviceChanged;
+        Live.DeviceRemoved += OnDeviceRemoved;
+        Live.Reconnected += OnReconnected;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _drivers = await Api.GetDriversAsync();
+            _devices = await Api.GetDevicesAsync();
+            _error = null;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Hub nicht erreichbar: {ex.Message}";
+        }
+    }
+
+    private string DriverName(string type) => _drivers?.FirstOrDefault(d => d.Type == type)?.DisplayName ?? type;
+
+    private void OnDeviceChanged(DeviceInfo device)
+    {
+        if (_devices is null)
+        {
+            return;
+        }
+        var index = _devices.FindIndex(d => d.Id == device.Id);
+        if (index >= 0)
+        {
+            _devices[index] = device;
+        }
+        else
+        {
+            _devices.Add(device);
+        }
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnDeviceRemoved(int id)
+    {
+        if (_devices?.RemoveAll(d => d.Id == id) > 0)
+        {
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnReconnected() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task AddAsync()
+    {
+        var parameters = new DialogParameters<DeviceDialog> { { d => d.Drivers, _drivers! } };
+        var dialog = await Dialogs.ShowAsync<DeviceDialog>("Gerät hinzufügen", parameters, DialogOptions);
+        if (await dialog.GetReturnValueAsync<DeviceInfo>() is { } created)
+        {
+            OnDeviceChanged(created);
+            Snackbar.Add($"„{created.Name}“ angelegt", Severity.Success);
+        }
+    }
+
+    private async Task EditAsync(DeviceInfo device)
+    {
+        var parameters = new DialogParameters<DeviceDialog>
+        {
+            { d => d.Drivers, _drivers! },
+            { d => d.Device, device },
+        };
+        var dialog = await Dialogs.ShowAsync<DeviceDialog>($"{device.Name} bearbeiten", parameters, DialogOptions);
+        if (await dialog.GetReturnValueAsync<DeviceInfo>() is { } updated)
+        {
+            OnDeviceChanged(updated);
+            Snackbar.Add($"„{updated.Name}“ gespeichert", Severity.Success);
+        }
+    }
+
+    private async Task PairAsync(DeviceInfo device)
+    {
+        var parameters = new DialogParameters<PairingDialog> { { d => d.Device, device } };
+        var dialog = await Dialogs.ShowAsync<PairingDialog>($"{device.Name} koppeln", parameters, DialogOptions);
+        if (await dialog.GetReturnValueAsync<PairingResult>() is { } result)
+        {
+            Snackbar.Add($"{device.Name}: {result.Message}", Severity.Success);
+        }
+    }
+
+    private async Task IrCodesAsync(DeviceInfo device)
+    {
+        var parameters = new DialogParameters<IrCodesDialog> { { d => d.Device, device } };
+        await Dialogs.ShowAsync<IrCodesDialog>($"{device.Name}: IR-Codes", parameters, new DialogOptions
+        {
+            MaxWidth = MaxWidth.Medium,
+            FullWidth = true,
+            CloseOnEscapeKey = true,
+        });
+    }
+
+    private async Task UnpairAsync(DeviceInfo device)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Kopplung aufheben",
+            $"Kopplung von „{device.Name}“ aufheben? Danach muss neu gekoppelt werden.",
+            yesText: "Aufheben",
+            cancelText: "Abbrechen");
+        if (confirmed != true)
+        {
+            return;
+        }
+        try
+        {
+            var state = await Api.UnpairAsync(device.Id);
+            OnDeviceChanged(device with { State = state });
+            Snackbar.Add($"{device.Name}: Kopplung aufgehoben", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task DeleteAsync(DeviceInfo device)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Gerät löschen",
+            $"„{device.Name}“ wirklich löschen? Szenen, die das Gerät verwenden, müssen danach angepasst werden.",
+            yesText: "Löschen",
+            cancelText: "Abbrechen");
+        if (confirmed != true)
+        {
+            return;
+        }
+        try
+        {
+            await Api.DeleteDeviceAsync(device.Id);
+            OnDeviceRemoved(device.Id);
+            Snackbar.Add($"„{device.Name}“ gelöscht", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private static readonly DialogOptions DialogOptions = new()
+    {
+        MaxWidth = MaxWidth.Small,
+        FullWidth = true,
+        CloseButton = true,
+        BackdropClick = false,
+    };
+
+    public void Dispose()
+    {
+        Live.DeviceChanged -= OnDeviceChanged;
+        Live.DeviceRemoved -= OnDeviceRemoved;
+        Live.Reconnected -= OnReconnected;
+    }
+}

@@ -1,0 +1,111 @@
+@inject HubApi Api
+
+<MudDialog>
+    <DialogContent>
+        @switch (_step)
+        {
+            case Step.Waiting:
+                <MudStack AlignItems="AlignItems.Center" Class="py-4">
+                    <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+                    <MudText Align="Align.Center" Style="white-space: pre-line">@WaitingText</MudText>
+                </MudStack>
+                break;
+            case Step.Code:
+                <MudText Class="mb-3">@_message</MudText>
+                <MudTextField T="string" Label="Code" Variant="Variant.Outlined" @bind-Value="_code" AutoFocus="true"
+                              OnKeyDown="CodeKeyDownAsync" Immediate="true" MaxLength="6"
+                              Error="@(_codeError is not null)" ErrorText="@_codeError" />
+                break;
+            case Step.Failed:
+                <MudAlert Severity="Severity.Error">@_message</MudAlert>
+                break;
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Abbrechen</MudButton>
+        @if (_step == Step.Failed)
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="StartAsync">Erneut versuchen</MudButton>
+        }
+        else if (_step == Step.Code)
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="CompleteAsync" Disabled="string.IsNullOrWhiteSpace(_code)">Koppeln</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private enum Step { Waiting, Code, Failed }
+
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired] public DeviceInfo Device { get; set; } = null!;
+
+    private Step _step = Step.Waiting;
+    private string _message = "";
+    private string? _code;
+    private string? _codeError;
+
+    private string WaitingText => Device.Capabilities.PairingHint
+        ?? (Device.Capabilities.Pairing == PairingKind.ConfirmOnDevice
+            ? "Bitte die Anfrage am Gerät bestätigen. Es muss dafür eingeschaltet sein."
+            : "Verbinde …");
+
+    protected override Task OnInitializedAsync() => StartAsync();
+
+    private Task StartAsync() => RunAsync(() => Api.StartPairingAsync(Device.Id));
+
+    /// <summary>Ein falscher Code (Tippfehler) lässt die Eingabe offen; andere Fehler beenden das Koppeln.</summary>
+    private async Task CompleteAsync()
+    {
+        _step = Step.Waiting;
+        _codeError = null;
+        try
+        {
+            var result = await Api.CompletePairingAsync(Device.Id, _code!);
+            MudDialog.Close(DialogResult.Ok(result));
+        }
+        catch (ApiException ex) when (ex.Status == 400 && ex.FieldErrors.ContainsKey("Code"))
+        {
+            _codeError = ex.FieldErrors["Code"];
+            _step = Step.Code;
+        }
+        catch (Exception ex)
+        {
+            _message = ex.Message;
+            _step = Step.Failed;
+        }
+    }
+
+    private async Task CodeKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_code))
+        {
+            await CompleteAsync();
+        }
+    }
+
+    private async Task RunAsync(Func<Task<PairingResult>> step)
+    {
+        _step = Step.Waiting;
+        StateHasChanged();
+        try
+        {
+            var result = await step();
+            if (result.Completed)
+            {
+                MudDialog.Close(DialogResult.Ok(result));
+                return;
+            }
+            _message = result.Message;
+            _code = null;
+            _codeError = null;
+            _step = Step.Code;
+        }
+        catch (Exception ex)
+        {
+            _message = ex.Message;
+            _step = Step.Failed;
+        }
+    }
+}

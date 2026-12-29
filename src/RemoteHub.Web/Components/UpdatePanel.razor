@@ -1,0 +1,336 @@
+@* Update aus der Oberfläche: suchen nur auf Knopfdruck, Paket von GitHub oder hochgeladen, Installation über den Hub *@
+@implements IDisposable
+@inject HubApi Api
+@inject IJSRuntime JS
+@inject IDialogService Dialogs
+@inject NavigationManager Navigation
+
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <MudText Typo="Typo.h6">Update</MudText>
+    <MudText Typo="Typo.body2" Class="mb-2">
+        Installiert: Version <b>@(_status?.DisplayVersion ?? "…")</b>.
+        Der Hub fragt nur bei GitHub nach, wenn hier gesucht wird. Ohne Internet ein Paket aus den Releases hochladen.
+    </MudText>
+
+    @if (_status?.LastResult is { } last && last.Status != UpdateResult.Installing && !_installing && !_hideResult)
+    {
+        <MudAlert Severity="@(last.Status == UpdateResult.Ok ? Severity.Success : Severity.Error)" Dense="true" Class="mb-2"
+                  ShowCloseIcon="true" CloseIconClicked="() => _hideResult = true">
+            @ResultText(last)
+        </MudAlert>
+    }
+
+    @if (_installing)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-2">@_installText</MudAlert>
+        <MudProgressLinear Indeterminate="true" Class="mb-2" />
+    }
+    else if (_status is { Phase: UpdatePhase.Downloading } downloading)
+    {
+        <MudText Typo="Typo.body2">
+            Lade Version @downloading.Latest?.Version … @FormatMb(downloading.BytesDone)@(downloading.BytesTotal is { } total ? $" von {FormatMb(total)}" : "")
+        </MudText>
+        <MudProgressLinear Value="@Percent(downloading)" Indeterminate="@(downloading.BytesTotal is null)" Class="my-2" />
+        <MudButton Variant="Variant.Text" OnClick="DiscardAsync">Abbrechen</MudButton>
+    }
+    else if (_status is { Phase: UpdatePhase.Verifying } || _uploading)
+    {
+        <MudText Typo="Typo.body2">@(_uploading ? "Paket wird hochgeladen und geprüft …" : "Paket wird geprüft …")</MudText>
+        <MudProgressLinear Indeterminate="true" Class="my-2" />
+    }
+    else if (_status is { Phase: UpdatePhase.Ready, ReadyVersion: { } ready })
+    {
+        <MudAlert Severity="Severity.Success" Dense="true" Class="mb-2">Version @ready ist geprüft und bereit zur Installation.</MudAlert>
+        @if (_status.CannotInstall is { } reason)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@reason</MudAlert>
+        }
+        <MudStack Row="true" Spacing="2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.SystemUpdateAlt"
+                       Disabled="@(_status.CannotInstall is not null)" OnClick="InstallAsync">Installieren</MudButton>
+            <MudButton Variant="Variant.Text" OnClick="DiscardAsync">Verwerfen</MudButton>
+        </MudStack>
+    }
+    else
+    {
+        @if (_status?.Latest is { } latest)
+        {
+            @if (_status.UpdateAvailable)
+            {
+                <MudText Typo="Typo.subtitle1" Class="mt-2">
+                    Version @latest.Version@(latest.PublishedAt is { } date ? $" vom {date.ToLocalTime():dd.MM.yyyy}" : "") ist verfügbar@(latest.Size is { } size ? $" ({FormatMb(size)})" : "").
+                </MudText>
+                @if (!string.IsNullOrWhiteSpace(latest.Notes))
+                {
+                    <MudPaper Outlined="true" Class="pa-3 my-2" Style="white-space: pre-wrap; max-height: 16em; overflow-y: auto">@latest.Notes</MudPaper>
+                }
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Download" Class="mb-2"
+                           OnClick="DownloadAsync">Herunterladen</MudButton>
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Success" Dense="true" Class="mb-2">Der Hub ist aktuell (neueste Version @latest.Version).</MudAlert>
+            }
+        }
+        <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mt-2">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
+                       Disabled="_checking" OnClick="CheckAsync">@(_checking ? "Suche …" : "Nach Updates suchen")</MudButton>
+            <input type="file" id="update-file" accept=".tar" style="display:none" @onchange="UploadAsync" />
+            <MudButton HtmlTag="label" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Upload"
+                       UserAttributes="@(new Dictionary<string, object> { ["for"] = "update-file" })">Paket hochladen …</MudButton>
+        </MudStack>
+    }
+
+    @if ((_error ?? _status?.Error) is { } error)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@error</MudAlert>
+    }
+</MudPaper>
+
+@code {
+    private UpdateStatus? _status;
+    private string? _error;
+    private bool _checking;
+    private bool _uploading;
+    private bool _installing;
+    private bool _hideResult;
+    private string? _installText;
+    private string? _installTarget;
+    private UpdateResult? _resultBefore;
+    private readonly CancellationTokenSource _disposed = new();
+    private Task _polling = Task.CompletedTask;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        // Seite während einer Installation geöffnet (z. B. neu geladen): weiter beobachten
+        if (_status?.LastResult is { Status: UpdateResult.Installing } running)
+        {
+            BeginInstalling(running.Version);
+        }
+        StartPollingIfBusy();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _status = await Api.GetUpdateAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Zustand nicht abrufbar: {ex.Message}";
+        }
+    }
+
+    private async Task CheckAsync()
+    {
+        _error = null;
+        _checking = true;
+        try
+        {
+            _status = await Api.CheckUpdateAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            await LoadAsync();
+        }
+        finally
+        {
+            _checking = false;
+        }
+    }
+
+    private async Task DownloadAsync()
+    {
+        _error = null;
+        try
+        {
+            _status = await Api.DownloadUpdateAsync();
+            StartPollingIfBusy();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task UploadAsync(ChangeEventArgs _)
+    {
+        _error = null;
+        _uploading = true;
+        StateHasChanged();
+        try
+        {
+            var result = await JS.InvokeAsync<UploadResult>("remoteHub.upload", "update-file", "api/update/upload");
+            if (result.Status == 0)
+            {
+                return;
+            }
+            if (result.Status is >= 200 and < 300)
+            {
+                _status = System.Text.Json.JsonSerializer.Deserialize<UpdateStatus>(result.Body, Json);
+            }
+            else if (result.Status < 0)
+            {
+                _error = $"Hochladen fehlgeschlagen: {result.Body}";
+            }
+            else
+            {
+                using var response = new HttpResponseMessage((System.Net.HttpStatusCode)result.Status) { Content = new StringContent(result.Body) };
+                _error = (await ApiException.FromResponseAsync(response)).Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _uploading = false;
+            await LoadAsync();
+        }
+    }
+
+    private async Task DiscardAsync()
+    {
+        _error = null;
+        try
+        {
+            _status = await Api.DiscardUpdateAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task InstallAsync()
+    {
+        var version = _status?.ReadyVersion;
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Update installieren",
+            $"Version {version} installieren? Der Hub startet dafür neu, das dauert etwa eine Minute. Eine laufende Szene wird " +
+            "abgebrochen. Die Datenbank wird vorher gesichert; startet die neue Version nicht, kehrt der Hub zur jetzigen zurück.",
+            yesText: "Installieren",
+            cancelText: "Abbrechen");
+        if (confirmed != true)
+        {
+            return;
+        }
+        _error = null;
+        try
+        {
+            _status = await Api.InstallUpdateAsync();
+            BeginInstalling(version);
+            StartPollingIfBusy();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void BeginInstalling(string? version)
+    {
+        _installing = true;
+        _installTarget = version;
+        // Ein neues Ergebnis (zurückgerollt, abgebrochen) erkennt die Seite daran, dass es sich vom bisherigen unterscheidet
+        _resultBefore = _status?.LastResult;
+        _installText = $"Version {version} wird installiert. Der Hub startet neu, das dauert etwa eine Minute. Die Seite lädt danach von selbst neu.";
+    }
+
+    private void StartPollingIfBusy()
+    {
+        if (_polling.IsCompleted && (_installing || _status?.Phase is UpdatePhase.Downloading or UpdatePhase.Verifying))
+        {
+            _polling = PollAsync(_disposed.Token);
+        }
+    }
+
+    /// <summary>Jede Sekunde; während der Installation ist der Hub zwischendurch nicht erreichbar.</summary>
+    private async Task PollAsync(CancellationToken ct)
+    {
+        var deadline = DateTimeOffset.Now.AddMinutes(15);
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(1000, ct);
+                UpdateStatus status;
+                try
+                {
+                    status = await Api.GetUpdateAsync();
+                }
+                catch (Exception) when (_installing)
+                {
+                    _installText = $"Version {_installTarget} wird installiert, der Hub startet gerade neu …";
+                    await InvokeAsync(StateHasChanged);
+                    continue;
+                }
+                _status = status;
+                if (_installing)
+                {
+                    if (status.CurrentVersion == _installTarget && status.LastResult?.Status != UpdateResult.Installing)
+                    {
+                        _installText = $"Version {_installTarget} läuft. Die Seite wird neu geladen …";
+                        await InvokeAsync(StateHasChanged);
+                        await Task.Delay(1500, ct);
+                        Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+                        return;
+                    }
+                    if (status.LastResult is { Status: UpdateResult.RolledBack or UpdateResult.Failed } failed && failed != _resultBefore)
+                    {
+                        _installing = false;
+                        _hideResult = false;
+                        await InvokeAsync(StateHasChanged);
+                        return;
+                    }
+                    if (DateTimeOffset.Now > deadline)
+                    {
+                        _installing = false;
+                        _error = "Keine Rückmeldung vom Update. Auf dem Pi nachsehen: journalctl -u remotehub-update";
+                        await InvokeAsync(StateHasChanged);
+                        return;
+                    }
+                }
+                else if (status.Phase is not (UpdatePhase.Downloading or UpdatePhase.Verifying))
+                {
+                    await InvokeAsync(StateHasChanged);
+                    return;
+                }
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static string ResultText(UpdateResult result)
+    {
+        var when = result.Time is { } time ? $" ({time.ToLocalTime():dd.MM.yyyy HH:mm})" : "";
+        return result.Status switch
+        {
+            UpdateResult.Ok => $"Update auf Version {result.Version} installiert{when}.",
+            UpdateResult.RolledBack => $"Update auf Version {result.Version} fehlgeschlagen{when}: {result.Message}",
+            _ => $"Update auf Version {result.Version} abgebrochen{when}: {result.Message}",
+        };
+    }
+
+    private static double Percent(UpdateStatus status) =>
+        status.BytesTotal is > 0 ? 100.0 * (status.BytesDone ?? 0) / status.BytesTotal.Value : 0;
+
+    private static string FormatMb(long? bytes) => bytes is null ? "" : $"{bytes.Value / 1024.0 / 1024.0:F1} MB";
+
+    private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    private sealed record UploadResult(int Status, string Body);
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _disposed.Dispose();
+    }
+}

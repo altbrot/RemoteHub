@@ -1,0 +1,29 @@
+<Project>
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Neueste Patch-Version. Das SDK muss eine mindestens so neue Laufzeit mitbringen, sonst bricht der Publish ab (Directory.Build.targets). -->
+    <DotNetPackagesVersion>10.0.16</DotNetPackagesVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="Google.Protobuf" Version="3.37.0" />
+    <PackageVersion Include="Grpc.Tools" Version="2.86.0" />
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="$(DotNetPackagesVersion)" />
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="$(DotNetPackagesVersion)" />
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="$(DotNetPackagesVersion)" />
+    <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="$(DotNetPackagesVersion)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="$(DotNetPackagesVersion)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="$(DotNetPackagesVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Systemd" Version="$(DotNetPackagesVersion)" />
+    <PackageVersion Include="MudBlazor" Version="9.12.0" />
+    <PackageVersion Include="Tmds.DBus.Protocol" Version="0.95.2" />
+  </ItemGroup>
+
+  <!-- Nur für Tests -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(DotNetPackagesVersion)" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+
+</Project>

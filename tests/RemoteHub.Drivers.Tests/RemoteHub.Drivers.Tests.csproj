@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Für den nachgebildeten LG-TV (Kestrel mit WebSockets) -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RemoteHub.Bluetooth\RemoteHub.Bluetooth.csproj" />
+    <ProjectReference Include="..\..\src\RemoteHub.Drivers.AndroidTv\RemoteHub.Drivers.AndroidTv.csproj" />
+    <ProjectReference Include="..\..\src\RemoteHub.Drivers.Bluetooth\RemoteHub.Drivers.Bluetooth.csproj" />
+    <ProjectReference Include="..\..\src\RemoteHub.Drivers.Ir\RemoteHub.Drivers.Ir.csproj" />
+    <ProjectReference Include="..\..\src\RemoteHub.Ir\RemoteHub.Ir.csproj" />
+    <ProjectReference Include="..\..\src\RemoteHub.Drivers.Denon\RemoteHub.Drivers.Denon.csproj" />
+    <ProjectReference Include="..\..\src\RemoteHub.Drivers.WebOs\RemoteHub.Drivers.WebOs.csproj" />
+    <ProjectReference Include="..\..\src\RemoteHub.Input\RemoteHub.Input.csproj" />
+    <ProjectReference Include="..\..\src\RemoteHub.Gpio\RemoteHub.Gpio.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

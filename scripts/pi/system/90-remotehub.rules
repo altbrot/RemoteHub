@@ -1,0 +1,14 @@
+# RemoteHub: IR-Geräte (/dev/lirc*) für die Gruppe remotehub les- und schreibbar.
+# Nach 80-debian-compat.rules (setzt lirc auf die Gruppe video) und mit „:=“, damit keine spätere Regel das ändert.
+SUBSYSTEM=="lirc", GROUP:="remotehub", MODE:="0660"
+
+# Kernel-Decoder des IR-Empfängers (sunxi-ir) einschalten: Beim Anlernen erkennt der Hub dann das Protokoll
+# (z. B. nec:0x0408), sonst bekommt er nur Rohdaten. Das „+“ ist nötig, ohne gilt nur das zuletzt genannte Protokoll.
+SUBSYSTEM=="rc", DRIVERS=="sunxi-ir", ATTR{protocols}="+nec +rc-5 +rc-6 +jvc +sony +sanyo +sharp +rc-mm +xmp"
+
+# Rohdaten der Fernbedienungen (/dev/hidraw*), nur lesen: Power- und Sleep-Taste lässt der Kernel bei vielen Dongles
+# sofort wieder los, das echte Loslassen (langer Druck) steht nur hier.
+SUBSYSTEM=="hidraw", GROUP="remotehub", MODE="0640"
+
+# GPIOs (/dev/gpiochip*) für Status-LED und Taster der Trägerplatine. Ohne Regel gehören sie root (0600).
+SUBSYSTEM=="gpio", KERNEL=="gpiochip*", GROUP:="remotehub", MODE:="0660"

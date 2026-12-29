@@ -1,0 +1,266 @@
+@implements IDisposable
+@inject HubApi Api
+@inject ISnackbar Snackbar
+
+@* Virtuelle Fernbedienung der aktiven Szene. Welche Taste an welches Gerät geht, entscheidet der Hub (RemoteControl). *@
+<MudPaper Class="pa-4 remote" Elevation="1">
+    <MudText Typo="Typo.subtitle1" Class="mb-3"><b>Fernbedienung</b> – @Layout.SceneName</MudText>
+
+    @if (Layout.Keys.Count == 0 && Layout.Extras.Count == 0)
+    {
+        <MudText Typo="Typo.body2">
+            In dieser Szene sind keine Tasten belegt. Unter <MudLink Href="szenen">Szenen bearbeiten</MudLink> → Tasten festlegen,
+            welches Gerät z. B. Lautstärke und Steuerkreuz bekommt.
+        </MudText>
+    }
+    else
+    {
+        <div class="remote-main">
+            @if (HasAny("VolumeUp", "VolumeDown", "Mute"))
+            {
+                <div class="remote-column">
+                    @Key("VolumeUp", Icons.Material.Filled.Add)
+                    @Key("Mute", Icons.Material.Filled.VolumeOff)
+                    @Key("VolumeDown", Icons.Material.Filled.Remove)
+                    <MudText Typo="Typo.caption" Align="Align.Center">@VolumeText</MudText>
+                </div>
+            }
+            @if (HasAny("Up", "Down", "Left", "Right", "Ok"))
+            {
+                <div class="dpad">
+                    <span></span>
+                    @Key("Up", Icons.Material.Filled.KeyboardArrowUp)
+                    <span></span>
+                    @Key("Left", Icons.Material.Filled.KeyboardArrowLeft)
+                    @Key("Ok", null, "OK")
+                    @Key("Right", Icons.Material.Filled.KeyboardArrowRight)
+                    <span></span>
+                    @Key("Down", Icons.Material.Filled.KeyboardArrowDown)
+                    <span></span>
+                </div>
+            }
+            @if (HasAny("ChannelUp", "ChannelDown"))
+            {
+                <div class="remote-column">
+                    @Key("ChannelUp", Icons.Material.Filled.Add)
+                    <MudText Typo="Typo.caption" Align="Align.Center">Kanal</MudText>
+                    @Key("ChannelDown", Icons.Material.Filled.Remove)
+                </div>
+            }
+        </div>
+
+        @if (HasAny("Back", "Home", "Menu", "Info", "Exit", "Guide"))
+        {
+            <div class="remote-row">
+                @Key("Back", Icons.Material.Filled.ArrowBack)
+                @Key("Home", Icons.Material.Filled.Home)
+                @Key("Menu", Icons.Material.Filled.Menu)
+                @Key("Info", Icons.Material.Outlined.Info)
+                @Key("Guide", null, "EPG")
+                @Key("Exit", Icons.Material.Filled.ExitToApp)
+            </div>
+        }
+
+        @if (HasAny("PlayPause", "Play", "Pause", "Stop", "Rewind", "FastForward", "Previous", "Next"))
+        {
+            <div class="remote-row">
+                @Key("Previous", Icons.Material.Filled.SkipPrevious)
+                @Key("Rewind", Icons.Material.Filled.FastRewind)
+                @if (Assigned("PlayPause") is not null || (Assigned("Play") is null && Assigned("Pause") is null))
+                {
+                    @Key("PlayPause", Icons.Material.Filled.PlayArrow)
+                }
+                else
+                {
+                    @Key("Play", Icons.Material.Filled.PlayArrow)
+                    @Key("Pause", Icons.Material.Filled.Pause)
+                }
+                @Key("FastForward", Icons.Material.Filled.FastForward)
+                @Key("Next", Icons.Material.Filled.SkipNext)
+                @Key("Stop", Icons.Material.Filled.Stop)
+            </div>
+        }
+
+        @if (HasAny("Red", "Green", "Yellow", "Blue"))
+        {
+            <div class="remote-row remote-colors">
+                @foreach (var (key, style) in ColorKeys)
+                {
+                    var target = Assigned(key);
+                    <button class="remote-color" style="@style" disabled="@(target is null)" title="@Title(key)" aria-label="@Title(key)"
+                            @onclick="() => PressAsync(key)"></button>
+                }
+            </div>
+        }
+
+        @if (StandardCommands.Digits.Any(d => Assigned(d.Id) is not null))
+        {
+            <MudExpansionPanels Elevation="0" Dense="true" Class="mt-2">
+                <MudExpansionPanel Text="Ziffern" Dense="true">
+                    <div class="keypad">
+                        @foreach (var digit in KeypadOrder)
+                        {
+                            if (digit is null)
+                            {
+                                <span></span>
+                            }
+                            else
+                            {
+                                @Key($"Digit{digit}", null, digit)
+                            }
+                        }
+                    </div>
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+        }
+
+        @if (Layout.Extras.Count > 0)
+        {
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                @foreach (var extra in Layout.Extras)
+                {
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => PressExtraAsync(extra)"
+                               title="@($"{extra.Label} → {extra.Device}")">@extra.Label</MudButton>
+                }
+            </div>
+        }
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public RemoteLayout Layout { get; set; } = RemoteLayout.Empty;
+
+    /// <summary>Für die Anzeige der Lautstärke des Geräts, das die Lautstärketasten bekommt.</summary>
+    [Parameter] public IReadOnlyList<DeviceInfo>? Devices { get; set; }
+
+    /// <summary>Tasten, die beim Festhalten wiederholt werden.</summary>
+    private static IReadOnlySet<string> Repeatable => RemoteKeys.Repeatable;
+
+    private static readonly (string Key, string Style)[] ColorKeys =
+    [
+        ("Red", "background-color:#d32f2f"), ("Green", "background-color:#388e3c"),
+        ("Yellow", "background-color:#fbc02d"), ("Blue", "background-color:#1976d2"),
+    ];
+
+    private static readonly string?[] KeypadOrder = ["1", "2", "3", "4", "5", "6", "7", "8", "9", null, "0", null];
+
+    private CancellationTokenSource? _hold;
+    private bool _repeated;
+    private DateTime _lastError;
+
+    private RemoteKey? Assigned(string key) => Layout.Keys.FirstOrDefault(k => k.Key == key);
+
+    private bool HasAny(params string[] keys) => keys.Any(k => Assigned(k) is not null);
+
+    private string Title(string key) => Assigned(key) is { } target
+        ? $"{target.Label} → {target.Device}"
+        : $"{RemoteKeys.Find(key)?.Label ?? key} (nicht belegt)";
+
+    private string? VolumeText
+    {
+        get
+        {
+            var target = Assigned("VolumeUp") ?? Assigned("VolumeDown");
+            var device = Devices?.FirstOrDefault(d => d.Id == target?.DeviceId);
+            if (device?.State.Volume is not { } volume)
+            {
+                return device?.Name;
+            }
+            return $"{device.Name}: {volume}{(device.State.Muted == true ? " (stumm)" : "")}";
+        }
+    }
+
+    /// <summary>Eine Taste; nicht belegte Tasten sind ausgegraut. Halten wiederholt Lautstärke und Steuerkreuz.</summary>
+    private RenderFragment Key(string key, string? icon, string? text = null) =>
+        @<MudButton Variant="Variant.Outlined" Class="remote-key" Disabled="@(Assigned(key) is null)"
+                    title="@Title(key)" aria-label="@Title(key)"
+                    OnClick="() => ClickAsync(key)"
+                    @onpointerdown="() => HoldStart(key)" @onpointerup="HoldEnd" @onpointerleave="HoldEnd" @onpointercancel="HoldEnd">
+            @if (icon is not null)
+            {
+                <MudIcon Icon="@icon" />
+            }
+            else
+            {
+                @text
+            }
+        </MudButton>;
+
+    private async Task ClickAsync(string key)
+    {
+        // Nach dem Wiederholen beim Festhalten löst das Loslassen keinen weiteren Druck aus
+        if (_repeated)
+        {
+            _repeated = false;
+            return;
+        }
+        await PressAsync(key);
+    }
+
+    private void HoldStart(string key)
+    {
+        _hold?.Cancel();
+        _repeated = false;
+        if (!Repeatable.Contains(key) || Assigned(key) is null)
+        {
+            return;
+        }
+        _hold = new CancellationTokenSource();
+        _ = RepeatAsync(key, _hold.Token);
+    }
+
+    private void HoldEnd() => _hold?.Cancel();
+
+    private async Task RepeatAsync(string key, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(500, ct);
+            while (!ct.IsCancellationRequested)
+            {
+                _repeated = true;
+                await PressAsync(key);
+                await Task.Delay(150, ct);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task PressAsync(string key)
+    {
+        try
+        {
+            await Api.PressKeyAsync(key);
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private async Task PressExtraAsync(RemoteExtraKey extra)
+    {
+        try
+        {
+            await Api.PressExtraAsync(extra.Index);
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    /// <summary>Beim Festhalten höchstens alle zwei Sekunden eine Meldung.</summary>
+    private void ShowError(Exception ex)
+    {
+        if (DateTime.UtcNow - _lastError > TimeSpan.FromSeconds(2))
+        {
+            _lastError = DateTime.UtcNow;
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    public void Dispose() => _hold?.Cancel();
+}

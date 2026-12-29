@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "policy_id": "remotehub-traeger-jlcpcb-v1",
+  "provenance": "Berechnet am 2026-12-16 aus der Pinlage der KiCad- gegen die EasyEDA-Footprints der LCSC-Teile, Polung nach Pinnamen. Am 2026-12-16 in JLCPCB Component Placements vom Nutzer bestaetigt: alles richtig, nur J1 war mit Konnects eingebauter Regel (0 Grad) um 180 Grad verdreht. Die IR-LEDs waren nicht Teil der Bestellung.",
+  "footprint_rules": [
+    {
+      "id": "sy6280-sot-23-5",
+      "footprint_prefix": "SOT-23-5",
+      "rotation_degrees": 270,
+      "offset_x_mm": 0.0,
+      "offset_y_mm": 0.0
+    },
+    {
+      "id": "usblc6-sot-23-6",
+      "footprint_prefix": "SOT-23-6",
+      "rotation_degrees": 270,
+      "offset_x_mm": 0.0,
+      "offset_y_mm": 0.0
+    },
+    {
+      "id": "transistoren-sot-23",
+      "footprint_prefix": "SOT-23",
+      "rotation_degrees": 180,
+      "offset_x_mm": 0.0,
+      "offset_y_mm": 0.0
+    },
+    {
+      "id": "leisten-pinheader",
+      "footprint_prefix": "PinHeader_",
+      "rotation_degrees": 270,
+      "offset_x_mm": 0.0,
+      "offset_y_mm": 0.0
+    },
+    {
+      "id": "leisten-pinsocket",
+      "footprint_prefix": "PinSocket_",
+      "rotation_degrees": 270,
+      "offset_x_mm": 0.0,
+      "offset_y_mm": 0.0
+    },
+    {
+      "id": "ir-leds-anode-an-pad-1-bei-easyeda",
+      "footprint_prefix": "LED_D5.0mm_Horizontal",
+      "rotation_degrees": 180,
+      "offset_x_mm": 0.0,
+      "offset_y_mm": 0.0
+    },
+    {
+      "id": "usb-c-ohne-konnect-regel",
+      "footprint_prefix": "USB_C_Receptacle_HRO_TYPE-C-31-M-12",
+      "rotation_degrees": 0,
+      "offset_x_mm": 0.0,
+      "offset_y_mm": 0.0
+    }
+  ],
+  "component_overrides": []
+}

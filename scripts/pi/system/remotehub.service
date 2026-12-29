@@ -1,0 +1,39 @@
+# RemoteHub als systemd-Dienst. Installiert von scripts/pi/install.sh nach /etc/systemd/system/.
+[Unit]
+Description=RemoteHub (Harmony-Hub-Ersatz)
+# Nach BlueZ starten, damit sich die Bluetooth-Tastatur anmeldet, bevor sich gekoppelte Geräte verbinden
+Wants=network-online.target bluetooth.service
+After=network-online.target bluetooth.service
+
+[Service]
+# Der Server meldet sich bei systemd, sobald er bereit ist (UseSystemd)
+Type=notify
+User=remotehub
+Group=remotehub
+WorkingDirectory=/opt/remotehub/current
+ExecStart=/opt/remotehub/current/RemoteHub.Server --urls http://0.0.0.0:80
+Environment=RemoteHub__DataPath=/var/lib/remotehub
+# Legt /var/lib/remotehub an und gibt es dem Dienstbenutzer
+StateDirectory=remotehub
+StateDirectoryMode=0750
+# /run/remotehub: Hier legt der Hub die Neustart-Anforderung ab (remotehub-reboot.path). Trotz ProtectSystem schreibbar.
+RuntimeDirectory=remotehub
+
+# Port 80 ohne root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+# Dateisystem nur lesbar, außer /var/lib/remotehub und einem eigenen /tmp.
+# Kein PrivateDevices: der Dienst braucht /dev/lirc*, /dev/input/*, /dev/hidraw* und /dev/gpiochip*.
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+Restart=on-failure
+RestartSec=5
+# Erster Start auf dem Cortex-A7 inklusive Datenbank-Migration
+TimeoutStartSec=120
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

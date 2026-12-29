@@ -1,0 +1,24 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>remotehub-probe</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" />
+    <!-- Nur zum Erzeugen der C#-Klassen aus den .proto-Dateien beim Build -->
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="AndroidTv\Protos\*.proto" GrpcServices="None" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RemoteHub.Bluetooth\RemoteHub.Bluetooth.csproj" />
+    <ProjectReference Include="..\..\src\RemoteHub.Ir\RemoteHub.Ir.csproj" />
+  </ItemGroup>
+
+</Project>

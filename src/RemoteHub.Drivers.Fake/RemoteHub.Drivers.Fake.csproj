@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\RemoteHub.Core\RemoteHub.Core.csproj" />
+  </ItemGroup>
+
+</Project>

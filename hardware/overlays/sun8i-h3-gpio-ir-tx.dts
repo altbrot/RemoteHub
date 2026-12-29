@@ -1,0 +1,35 @@
+// IR-Sender über GPIO für den NanoPi NEO Air: PG11 = Pin 7 der 24-poligen Leiste (GPIO1).
+// Ursprünglich PA6 (Pin 12); der hatte beim Aufbau einen Kurzschluss gegen GND.
+// Der Treiber gpio-ir-tx erzeugt den Träger in Software und erscheint als /dev/lircN (nur Senden).
+// Installation: sudo armbian-add-overlay sun8i-h3-gpio-ir-tx.dts, danach neu starten.
+// Aufbau nach dem Muster der Armbian-Overlays (sun8i-h3-pps-gpio). Am Gerät getestet.
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "allwinner,sun8i-h3";
+
+	fragment@0 {
+		target = <&pio>;
+		__overlay__ {
+			ir_tx_pins: ir_tx_pins {
+				pins = "PG11";
+				function = "gpio_out";
+			};
+		};
+	};
+
+	fragment@1 {
+		target-path = "/";
+		__overlay__ {
+			ir-transmitter {
+				compatible = "gpio-ir-tx";
+				pinctrl-names = "default";
+				pinctrl-0 = <&ir_tx_pins>;
+				gpios = <&pio 6 11 0>; /* PG11, aktiv high */
+				status = "okay";
+			};
+		};
+	};
+};

@@ -1,0 +1,142 @@
+@inject HubApi Api
+
+<MudDialog>
+    <DialogContent>
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_error</MudAlert>
+        }
+
+        @if (Device is null)
+        {
+            <MudSelect T="string" Label="Art des Geräts" Variant="Variant.Outlined" Class="mb-3"
+                       Value="_driverType" ValueChanged="SelectDriver"
+                       Error="@HasError("DriverType")" ErrorText="@ErrorFor("DriverType")"
+                       HelperText="@Driver?.Description">
+                @foreach (var driver in Drivers)
+                {
+                    <MudSelectItem Value="driver.Type">@driver.DisplayName</MudSelectItem>
+                }
+            </MudSelect>
+        }
+
+        <MudTextField T="string" Label="Name" Variant="Variant.Outlined" Class="mb-3" @bind-Value="_name"
+                      MaxLength="100" Required="true" AutoFocus="@(Device is not null)"
+                      Error="@HasError("Name")" ErrorText="@ErrorFor("Name")"
+                      HelperText="z. B. Fernseher, Receiver" />
+
+        @if (Driver is not null)
+        {
+            @foreach (var setting in Driver.Settings.Where(s => s.Kind != SettingKind.Hidden))
+            {
+                var key = setting.Key;
+                <MudTextField T="string" Label="@Label(setting)" Variant="Variant.Outlined" Class="mb-3"
+                              Value="@Value(key)" ValueChanged="value => _values[key] = value ?? string.Empty"
+                              InputType="@(setting.Kind == SettingKind.Secret ? InputType.Password : InputType.Text)"
+                              Placeholder="@setting.DefaultValue"
+                              HelperText="@Help(setting)"
+                              Error="@HasError($"Settings.{key}")" ErrorText="@ErrorFor($"Settings.{key}")" />
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Abbrechen</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="_saving || Driver is null">
+            @(Device is null ? "Anlegen" : "Speichern")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired] public List<DriverInfo> Drivers { get; set; } = [];
+
+    /// <summary>Zu bearbeitendes Gerät; fehlt beim Anlegen.</summary>
+    [Parameter] public DeviceInfo? Device { get; set; }
+
+    private string? _driverType;
+    private string _name = "";
+    private Dictionary<string, string> _values = [];
+    private IReadOnlyDictionary<string, string> _fieldErrors = new Dictionary<string, string>();
+    private string? _error;
+    private bool _saving;
+
+    private DriverInfo? Driver => Drivers.FirstOrDefault(d => d.Type == _driverType);
+
+    protected override void OnInitialized()
+    {
+        if (Device is not null)
+        {
+            _driverType = Device.DriverType;
+            _name = Device.Name;
+            _values = new Dictionary<string, string>(Device.Settings);
+        }
+        else if (Drivers.Count == 1)
+        {
+            _driverType = Drivers[0].Type;
+        }
+    }
+
+    private void SelectDriver(string type)
+    {
+        _driverType = type;
+        _values = [];
+        _fieldErrors = new Dictionary<string, string>();
+    }
+
+    private string Value(string key) => _values.GetValueOrDefault(key, "");
+
+    private static string Label(DriverSettingInfo setting) => setting.Required ? $"{setting.Label} *" : setting.Label;
+
+    private string? Help(DriverSettingInfo setting)
+    {
+        if (setting.Kind == SettingKind.Secret && Device is not null)
+        {
+            return "Leer lassen, um den gespeicherten Wert zu behalten";
+        }
+        var parts = new[] { setting.Hint, setting.DefaultValue is null ? null : $"Standard: {setting.DefaultValue}" };
+        var text = string.Join(". ", parts.Where(p => !string.IsNullOrEmpty(p)));
+        return text.Length == 0 ? null : text;
+    }
+
+    private bool HasError(string field) => _fieldErrors.ContainsKey(field);
+
+    private string? ErrorFor(string field) => _fieldErrors.GetValueOrDefault(field);
+
+    private async Task SaveAsync()
+    {
+        if (Driver is null)
+        {
+            return;
+        }
+        _saving = true;
+        _error = null;
+        _fieldErrors = new Dictionary<string, string>();
+        try
+        {
+            var settings = _values.Where(kv => !string.IsNullOrWhiteSpace(kv.Value)).ToDictionary();
+            var request = new DeviceRequest(_name, Driver.Type, settings);
+            var saved = Device is null
+                ? await Api.CreateDeviceAsync(request)
+                : await Api.UpdateDeviceAsync(Device.Id, request);
+            MudDialog.Close(DialogResult.Ok(saved));
+        }
+        catch (ApiException ex) when (ex.FieldErrors.Count > 0)
+        {
+            _fieldErrors = ex.FieldErrors;
+            // Fehler zu Feldern, die das Formular nicht zeigt, oben anzeigen
+            var unknown = ex.FieldErrors.Where(e => e.Key != "Name" && e.Key != "DriverType"
+                && Driver.Settings.All(s => $"Settings.{s.Key}" != e.Key)).Select(e => e.Value).ToList();
+            _error = unknown.Count > 0 ? string.Join(" ", unknown) : null;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

@@ -1,0 +1,174 @@
+@page "/diagnose"
+@implements IDisposable
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject LiveConnection Live
+
+<PageTitle>RemoteHub – Diagnose</PageTitle>
+
+<MudText Typo="Typo.h5" GutterBottom="true">Diagnose</MudText>
+<MudText Typo="Typo.body2" Class="mb-4">Ladezeit der Oberfläche, Startzeit und Speicherbedarf des Servers.</MudText>
+
+<MudGrid>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4" Elevation="1">
+            <MudText Typo="Typo.subtitle2">Oberfläche geladen</MudText>
+            <MudText Typo="Typo.h6">@FormatMs(_uiReadyMs)</MudText>
+            <MudText Typo="Typo.caption">vom Seitenaufruf bis zur ersten Darstellung</MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4" Elevation="1">
+            <MudText Typo="Typo.subtitle2">Server bereit</MudText>
+            <MudText Typo="Typo.h6">@FormatMs(_diag?.StartupMilliseconds)</MudText>
+            <MudText Typo="Typo.caption">vom Prozessstart bis Kestrel lauscht</MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4" Elevation="1">
+            <MudText Typo="Typo.subtitle2">Speicher (Working Set)</MudText>
+            <MudText Typo="Typo.h6">@FormatMb(_lastTick?.WorkingSetBytes ?? _diag?.WorkingSetBytes)</MudText>
+            <MudText Typo="Typo.caption">live alle 2 Sekunden</MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4" Elevation="1">
+            <MudText Typo="Typo.subtitle2">Live-Verbindung</MudText>
+            <MudChip T="string" Color="@LiveColor" Size="Size.Small">@LiveText</MudChip>
+            <MudText Typo="Typo.caption">@(_lastTick is null ? "noch kein Tick" : $"letzter Tick {_lastTick.ServerTime.ToLocalTime():HH:mm:ss}")</MudText>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<MudPaper Class="pa-4 mt-4" Elevation="1">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+        <MudText Typo="Typo.h6">Server</MudText>
+        <MudIconButton Icon="@Icons.Material.Filled.Refresh" OnClick="LoadDiagnosticsAsync" aria-label="Aktualisieren" />
+    </MudStack>
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mt-2">@_error</MudAlert>
+    }
+    else if (_diag is null)
+    {
+        <MudProgressLinear Indeterminate="true" Class="mt-2" />
+    }
+    else
+    {
+        <MudSimpleTable Dense="true" Striped="true" Class="mt-2">
+            <tbody>
+                <tr><td>Version</td><td>@_diag.Version</td></tr>
+                <tr><td>Laufzeit</td><td>@_diag.Framework (@_diag.RuntimeIdentifier)</td></tr>
+                <tr><td>System</td><td>@_diag.OsDescription, @_diag.ProcessArchitecture, @_diag.ProcessorCount Kerne</td></tr>
+                <tr><td>Läuft seit</td><td>@_diag.Uptime.ToString(@"d\.hh\:mm\:ss")</td></tr>
+                <tr><td>Working Set</td><td>@FormatMb(_diag.WorkingSetBytes)</td></tr>
+                <tr><td>Private Memory</td><td>@FormatMb(_diag.PrivateMemoryBytes)</td></tr>
+                <tr><td>Managed Heap</td><td>@FormatMb(_diag.ManagedHeapBytes)</td></tr>
+                <tr><td>GC committed</td><td>@FormatMb(_diag.TotalCommittedBytes)</td></tr>
+                <tr><td>GC-Modus</td><td>@(_diag.ServerGc ? "Server" : "Workstation"), @(_diag.ConcurrentGc ? "nebenläufig" : "nicht nebenläufig")</td></tr>
+                <tr><td>Collections (Gen 0/1/2)</td><td>@_diag.Gen0Collections / @_diag.Gen1Collections / @_diag.Gen2Collections</td></tr>
+                <tr><td>Verbundene Oberflächen</td><td>@_diag.LiveClients</td></tr>
+                <tr>
+                    <td>Status-LED</td>
+                    <td>
+                        <span style="display:inline-block;width:0.8em;height:0.8em;border-radius:50%;vertical-align:middle;border:1px solid var(--mud-palette-lines-default);background:@LedCss(_diag.Panel.Led)"></span>
+                        @LedName(_diag.Panel.Led), @_diag.Panel.State
+                    </td>
+                </tr>
+                <tr><td>LED und Taster</td><td>@_diag.Panel.Hardware</td></tr>
+            </tbody>
+        </MudSimpleTable>
+    }
+</MudPaper>
+
+@code {
+    private DiagnosticsInfo? _diag;
+    private LiveTick? _lastTick;
+    private double? _uiReadyMs;
+    private string? _error;
+
+    private string LiveText => Live.State switch
+    {
+        HubConnectionState.Connected => "verbunden",
+        HubConnectionState.Disconnected => "getrennt",
+        _ => "verbinde …",
+    };
+
+    private Color LiveColor => Live.State switch
+    {
+        HubConnectionState.Connected => Color.Success,
+        HubConnectionState.Disconnected => Color.Error,
+        _ => Color.Warning,
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Live.Tick += OnTick;
+        Live.StateChanged += OnLiveStateChanged;
+        await LoadDiagnosticsAsync();
+    }
+
+    private void OnTick(LiveTick tick)
+    {
+        _lastTick = tick;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnLiveStateChanged() => InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _uiReadyMs = await JS.InvokeAsync<double>("remoteHub.now");
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadDiagnosticsAsync()
+    {
+        try
+        {
+            _diag = await Http.GetFromJsonAsync<DiagnosticsInfo>("api/diag");
+            _error = null;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Server nicht erreichbar: {ex.Message}";
+        }
+    }
+
+    private static string LedCss(LedColor color) => color switch
+    {
+        LedColor.Off => "transparent",
+        LedColor.Red => "#e53935",
+        LedColor.Green => "#43a047",
+        LedColor.Blue => "#1e88e5",
+        LedColor.Yellow => "#fdd835",
+        LedColor.Cyan => "#00acc1",
+        LedColor.Magenta => "#d81b60",
+        _ => "#ffffff",
+    };
+
+    private static string LedName(LedColor color) => color switch
+    {
+        LedColor.Off => "aus",
+        LedColor.Red => "rot",
+        LedColor.Green => "grün",
+        LedColor.Blue => "blau",
+        LedColor.Yellow => "gelb",
+        LedColor.Cyan => "cyan",
+        LedColor.Magenta => "magenta",
+        _ => "weiß",
+    };
+
+    private static string FormatMs(double? ms) => ms is null ? "…" : $"{ms:F0} ms";
+
+    private static string FormatMb(long? bytes) => bytes is null ? "…" : $"{bytes / 1024d / 1024d:F1} MB";
+
+    public void Dispose()
+    {
+        Live.Tick -= OnTick;
+        Live.StateChanged -= OnLiveStateChanged;
+    }
+}

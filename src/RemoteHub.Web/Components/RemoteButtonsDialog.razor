@@ -1,0 +1,337 @@
+@implements IDisposable
+@inject HubApi Api
+
+<MudDialog>
+    <DialogContent>
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_error</MudAlert>
+        }
+        <MudText Typo="Typo.body2" Class="mb-3">
+            Eigene Belegung ersetzt die Standardbelegung der jeweiligen Taste, alle anderen Tasten bleiben wie sie sind.
+            Mit langem Druck wirkt der kurze Druck erst beim Loslassen, Wiederholen beim Halten entfällt dann.
+        </MudText>
+
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+            @if (_learning is null)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.TouchApp" OnClick="LearnAsync"
+                           Style="white-space: nowrap; flex-shrink: 0">
+                    Taste anlernen
+                </MudButton>
+            }
+            else
+            {
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+                <MudText>Taste an „@Remote.Name“ drücken …</MudText>
+                <MudButton Variant="Variant.Text" OnClick="StopLearning">Abbrechen</MudButton>
+            }
+            @if (_hint is not null)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">@_hint</MudText>
+            }
+        </MudStack>
+
+        @if (_buttons.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">Noch keine eigene Belegung.</MudText>
+        }
+        @for (var i = 0; i < _buttons.Count; i++)
+        {
+            var index = i;
+            var edit = _buttons[index];
+            <MudPaper Outlined="true" Class="@($"pa-3 mb-2 {(edit.Button == _highlight ? "remote-button-new" : "")}")" @key="edit">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                    <MudChip T="string" Size="Size.Small" Class="remote-button">@edit.Button</MudChip>
+                    @if (StandardLabel(edit.Button) is { } standard)
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Standard: @standard</MudText>
+                    }
+                    <MudSpacer />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" OnClick="() => _buttons.RemoveAt(index)"
+                                   aria-label="Eigene Belegung löschen" />
+                </MudStack>
+                <div class="remote-action-row">
+                    <div class="remote-action-caption"><MudText Typo="Typo.body1" Class="pl-3">Kurz</MudText></div>
+                    @ActionEditor(edit.Press, edit.Button)
+                </div>
+                <div class="remote-action-row">
+                    <div class="remote-action-caption">
+                        <MudCheckBox T="bool" Value="edit.HasHold" ValueChanged="on => edit.HasHold = on" Label="Lang" Dense="true" />
+                    </div>
+                    @if (edit.HasHold)
+                    {
+                        @ActionEditor(edit.Hold, edit.Button)
+                    }
+                </div>
+                @foreach (var error in ErrorsFor($"Buttons[{index}]"))
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@error</MudText>
+                }
+            </MudPaper>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Abbrechen</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="_saving">Speichern</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired] public RemoteInfo Remote { get; set; } = null!;
+
+    [Parameter, EditorRequired] public List<DeviceInfo> Devices { get; set; } = [];
+
+    [Parameter, EditorRequired] public List<SceneInfo> Scenes { get; set; } = [];
+
+    [Parameter, EditorRequired] public List<RemoteButtonDefault> Defaults { get; set; } = [];
+
+    private sealed class ActionEdit
+    {
+        public RemoteActionKind Kind { get; set; } = RemoteActionKind.Key;
+        public string? Key { get; set; }
+        public string? Extra { get; set; }
+        public int? DeviceId { get; set; }
+        public string? Command { get; set; }
+        public int? SceneId { get; set; }
+
+        public static ActionEdit From(RemoteAction? action) => action is null ? new() : new()
+        {
+            Kind = action.Kind, Key = action.Key, Extra = action.Extra, DeviceId = action.DeviceId, Command = action.Command, SceneId = action.SceneId,
+        };
+
+        public RemoteAction ToAction() => Kind switch
+        {
+            RemoteActionKind.Key => new(Kind, Key: Key),
+            RemoteActionKind.Extra => new(Kind, Extra: Extra),
+            RemoteActionKind.Command => new(Kind, DeviceId: DeviceId, Command: Command),
+            RemoteActionKind.Scene => new(Kind, SceneId: SceneId),
+            _ => new(Kind),
+        };
+    }
+
+    private sealed class ButtonEdit
+    {
+        public required string Button { get; init; }
+        public ActionEdit Press { get; set; } = new();
+        public bool HasHold { get; set; }
+        public ActionEdit Hold { get; set; } = new() { Kind = RemoteActionKind.Extra };
+    }
+
+    private readonly List<ButtonEdit> _buttons = [];
+    private CancellationTokenSource? _learning;
+    private string? _highlight;
+    private string? _hint;
+    private string? _error;
+    private bool _saving;
+    private Dictionary<string, string> _fieldErrors = [];
+
+    protected override void OnInitialized()
+    {
+        foreach (var mapping in Remote.Buttons)
+        {
+            _buttons.Add(new ButtonEdit
+            {
+                Button = mapping.Button,
+                Press = ActionEdit.From(mapping.Press),
+                HasHold = mapping.Hold is not null,
+                Hold = mapping.Hold is null ? new() { Kind = RemoteActionKind.Extra } : ActionEdit.From(mapping.Hold),
+            });
+        }
+    }
+
+    private RemoteButtonDefault? DefaultOf(string button) => Defaults.FirstOrDefault(d => d.Button == button);
+
+    /// <summary>Wie <see cref="DefaultOf"/>, dazu Tasten einer Tastatur ohne Standardbelegung: die gehen an die Tastatur der Szene.</summary>
+    private RemoteAction? StandardAction(string button) =>
+        DefaultOf(button)?.Action ?? (KeyboardKeys.IsKey(button) ? RemoteAction.Keyboard : null);
+
+    private string? StandardLabel(string button) =>
+        DefaultOf(button)?.Label ?? (KeyboardKeys.IsKey(button) ? "an die Tastatur der Szene" : null);
+
+    /// <summary>Beschriftungen der Zusatztasten aus allen Szenen, zur Auswahl.</summary>
+    private IEnumerable<string> ExtraLabels =>
+        Scenes.SelectMany(s => s.Keys.Extras ?? []).Select(e => e.Label).Distinct(StringComparer.CurrentCultureIgnoreCase).Order();
+
+    private Task<IEnumerable<string>> SearchExtras(string? text, CancellationToken ct) =>
+        Task.FromResult(string.IsNullOrWhiteSpace(text)
+            ? ExtraLabels
+            : ExtraLabels.Where(l => l.Contains(text.Trim(), StringComparison.CurrentCultureIgnoreCase)));
+
+    private IReadOnlyList<DeviceCommand> CommandsOf(int? deviceId) =>
+        Devices.FirstOrDefault(d => d.Id == deviceId)?.Capabilities.Commands ?? [];
+
+    private string DeviceName(int? id) => Devices.FirstOrDefault(d => d.Id == id)?.Name ?? "";
+
+    private string CommandLabel(int? deviceId, string? command) => CommandText.Label(CommandsOf(deviceId), command);
+
+    private string SceneName(int? id) => Scenes.FirstOrDefault(s => s.Id == id)?.Name ?? "";
+
+    private static string KeyLabel(string? key) =>
+        RemoteKeys.Find(key ?? "") is { } k ? $"{k.Label} ({RemoteKeys.GroupOf(k.Id)?.Label})" : key ?? "";
+
+    private static void SelectDevice(ActionEdit edit, int? deviceId, IEnumerable<DeviceCommand> commands)
+    {
+        edit.DeviceId = deviceId;
+        if (commands.All(c => c.Id != edit.Command))
+        {
+            edit.Command = null;
+        }
+    }
+
+    /// <summary>Art der Wirkung und je nach Art Taste, Zusatztaste, Gerät mit Befehl oder Szene.</summary>
+    private RenderFragment ActionEditor(ActionEdit edit, string button) =>
+        @<text>
+            <div class="remote-action-field">
+                <MudSelect T="RemoteActionKind" Label="Wirkung" Margin="Margin.Dense" Variant="Variant.Outlined"
+                           Value="edit.Kind" ValueChanged="k => edit.Kind = k" ToStringFunc="RemoteActionText.KindLabel">
+                    @foreach (var kind in RemoteActionText.Kinds.Where(k => k != RemoteActionKind.Keyboard || KeyboardKeys.IsKey(button)))
+                    {
+                        <MudSelectItem Value="kind">@RemoteActionText.KindLabel(kind)</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
+            @switch (edit.Kind)
+            {
+                case RemoteActionKind.Key:
+                    <div class="remote-action-field wide">
+                        <MudSelect T="string" Label="Taste" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                   Value="edit.Key" ValueChanged="k => edit.Key = k" ToStringFunc="KeyLabel">
+                            @foreach (var key in RemoteKeys.All)
+                            {
+                                <MudSelectItem Value="key.Id">@KeyLabel(key.Id)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </div>
+                    break;
+                case RemoteActionKind.Extra:
+                    <div class="remote-action-field wide">
+                        <MudAutocomplete T="string" Label="Beschriftung" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                         Value="edit.Extra" ValueChanged="v => edit.Extra = v" SearchFunc="SearchExtras"
+                                         CoerceValue="true" MaxLength="30" MaxItems="null"
+                                         HelperText="wie die Zusatztaste in der Szene heißt" />
+                    </div>
+                    break;
+                case RemoteActionKind.Command:
+                    <div class="remote-action-field">
+                        <MudSelect T="int?" Label="Gerät" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                   Value="edit.DeviceId" ValueChanged="id => SelectDevice(edit, id, CommandsOf(id))" ToStringFunc="DeviceName">
+                            @foreach (var device in Devices.Where(d => d.Capabilities.Commands.Count > 0))
+                            {
+                                <MudSelectItem T="int?" Value="device.Id">@device.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </div>
+                    <div class="remote-action-field">
+                        <MudSelect T="string" Label="Befehl" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                   Value="edit.Command" ValueChanged="c => edit.Command = c" ToStringFunc="c => CommandLabel(edit.DeviceId, c)"
+                                   Disabled="edit.DeviceId is null">
+                            @foreach (var command in CommandsOf(edit.DeviceId))
+                            {
+                                <MudSelectItem Value="command.Id">@command.Label</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </div>
+                    break;
+                case RemoteActionKind.Scene:
+                    <div class="remote-action-field wide">
+                        <MudSelect T="int?" Label="Szene" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                   Value="edit.SceneId" ValueChanged="id => edit.SceneId = id" ToStringFunc="SceneName">
+                            @foreach (var scene in Scenes)
+                            {
+                                <MudSelectItem T="int?" Value="scene.Id">@scene.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </div>
+                    break;
+            }
+        </text>;
+
+    private async Task LearnAsync()
+    {
+        _error = null;
+        _hint = null;
+        _learning = new CancellationTokenSource();
+        var learning = _learning;
+        try
+        {
+            var result = await Api.LearnRemoteButtonAsync(Remote.Id!.Value, learning.Token);
+            if (!result.Received)
+            {
+                _hint = "Keine Taste angekommen.";
+                return;
+            }
+            var button = result.Button!;
+            _highlight = button;
+            if (_buttons.Any(b => b.Button == button))
+            {
+                _hint = $"{button} ist schon in der Liste.";
+                return;
+            }
+            // Mit der Standardbelegung vorbelegen, die lässt sich dann ändern oder um den langen Druck ergänzen
+            _buttons.Add(new ButtonEdit { Button = button, Press = ActionEdit.From(StandardAction(button)) });
+            _hint = StandardAction(button) is null ? $"{button}: bisher nicht belegt." : null;
+        }
+        catch (OperationCanceledException)
+        {
+            // Abgebrochen
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Hub nicht erreichbar: {ex.Message}";
+        }
+        finally
+        {
+            if (_learning == learning)
+            {
+                _learning = null;
+            }
+        }
+    }
+
+    private void StopLearning()
+    {
+        _learning?.Cancel();
+        _learning = null;
+    }
+
+    private IEnumerable<string> ErrorsFor(string prefix) =>
+        _fieldErrors.Where(e => string.Equals(e.Key, prefix, StringComparison.OrdinalIgnoreCase) || e.Key.StartsWith(prefix + ".", StringComparison.OrdinalIgnoreCase)).Select(e => e.Value);
+
+    private async Task SaveAsync()
+    {
+        StopLearning();
+        _saving = true;
+        _error = null;
+        _fieldErrors = [];
+        try
+        {
+            var buttons = _buttons
+                .Select(b => new RemoteButtonMapping(b.Button, b.Press.ToAction(), b.HasHold ? b.Hold.ToAction() : null))
+                .ToList();
+            var saved = await Api.SetRemoteButtonsAsync(Remote.Id!.Value, buttons);
+            MudDialog.Close(DialogResult.Ok(saved));
+        }
+        catch (ApiException ex)
+        {
+            _fieldErrors = new Dictionary<string, string>(ex.FieldErrors);
+            _error = ex.FieldErrors.Count > 0 ? "Bitte die markierten Tasten prüfen." : ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Hub nicht erreichbar: {ex.Message}";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    public void Dispose() => StopLearning();
+}

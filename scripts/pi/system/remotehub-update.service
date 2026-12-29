@@ -1,0 +1,11 @@
+# RemoteHub: Update installieren, ausgelöst von remotehub-update.path. Installiert von scripts/pi/install.sh.
+# Nicht an remotehub.service gebunden: update.sh stoppt und startet den Hub selbst. Es läuft aus der installierten
+# Version, prüft das Paket und rollt zurück, wenn die neue Version nicht antwortet.
+[Unit]
+Description=RemoteHub: Update installieren
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/remotehub/current/scripts/update.sh
+# Entpacken und Kopieren auf dem eMMC, Start mit Datenbank-Migration, bei Fehlschlag das Zurückrollen
+TimeoutStartSec=20min

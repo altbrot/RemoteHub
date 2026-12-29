@@ -1,0 +1,235 @@
+(footprint "SENSOR-SMD_IRM-H638T-TR2-TL"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "IRM-H638T/TR2")
+	(property "Reference" "REF**"
+		(at 0 -5.27 0)
+		(layer "F.SilkS")
+		(uuid "0b1b5da2-7166-410c-8b51-0e16154db58d")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "SENSOR-SMD_IRM-H638T-TR2-TL"
+		(at 0 5.27 0)
+		(layer "F.Fab")
+		(uuid "5869a867-252f-4df9-bca8-aaa9b5f8518b")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "95f5af5e-9f50-48ca-b34e-1d1cac6b079e")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "1dc92c39-73f9-41cb-addd-f7991921caee")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "LCSC Part" "C91447"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "c97a30e7-712f-4dad-b20c-ac1088640a8b")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(attr smd)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -2 -2.5)
+		(end 2 -2.5)
+		(stroke
+			(width 0.25)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "575d69cc-69fd-4346-ad5f-afbf3904e2fe")
+	)
+	(fp_line
+		(start -2 2.5)
+		(end -2 -2.5)
+		(stroke
+			(width 0.25)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "bc3ba826-73cd-4d62-b434-b2aed05532b9")
+	)
+	(fp_line
+		(start 2 -2.5)
+		(end 2 2.5)
+		(stroke
+			(width 0.25)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "4127bd63-5ad8-4bf3-bd94-d7acc82d925a")
+	)
+	(fp_line
+		(start 2 2.5)
+		(end -2 2.5)
+		(stroke
+			(width 0.25)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "cd25c267-1dcf-4f9e-869f-e253bf08fdaa")
+	)
+	(fp_arc
+		(start -2.79 -2.67)
+		(mid -2.788726 -2.270004)
+		(end -2.792548 -2.669984)
+		(stroke
+			(width 0.4)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "08f710dd-b910-4442-a204-f718758efe52")
+	)
+	(fp_circle
+		(center -3.5 -2.5)
+		(end -3.47 -2.5)
+		(stroke
+			(width 0.06)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "384cfbb3-d274-4826-bccc-be35b2b42e1a")
+	)
+	(fp_circle
+		(center 0 -0.76)
+		(end 1.53 -0.76)
+		(stroke
+			(width 0.25)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "de9cfb0b-cba6-4141-90fd-4a3b6691a85d")
+	)
+	(fp_circle
+		(center 0 -0.76)
+		(end 0.75 -0.76)
+		(stroke
+			(width 1.5)
+			(type solid)
+		)
+		(fill no)
+		(layer "Cmts.User")
+		(uuid "4a2a6e72-ca1b-499c-8fcf-59fcab829a80")
+	)
+	(fp_line
+		(start -2 -2.5)
+		(end 2 -2.5)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(layer "F.CrtYd")
+		(uuid "4f5c80a6-0390-446a-932f-795eaa6b26ef")
+	)
+	(fp_line
+		(start -2 2.5)
+		(end -2 -2.5)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(layer "F.CrtYd")
+		(uuid "dff5f8ca-72e5-46d2-b5b2-aa4e7a898e85")
+	)
+	(fp_line
+		(start 2 -2.5)
+		(end 2 2.5)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(layer "F.CrtYd")
+		(uuid "1dcd1292-93de-4dca-8a69-50820fc26cb7")
+	)
+	(fp_line
+		(start 2 2.5)
+		(end -2 2.5)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(layer "F.CrtYd")
+		(uuid "a9ef2c01-5b93-40ec-8696-41ee06de8e27")
+	)
+	(fp_text user "${REFERENCE}"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "d237ce0b-e44b-4e9c-9e16-d92c5e7d40f4")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(pad "1" smd rect
+		(at -2.95 -1.27 90)
+		(size 0.9 1.5)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "34fd50f5-30f9-400a-99de-13f768fe6fbf")
+	)
+	(pad "2" smd rect
+		(at -2.95 1.27 90)
+		(size 0.9 1.5)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "838ad105-beec-4498-89a5-5f60dc820810")
+	)
+	(pad "3" smd rect
+		(at 2.95 1.27 90)
+		(size 0.9 1.5)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "f5d823f4-0447-4c66-9050-e1a411295109")
+	)
+	(pad "4" smd rect
+		(at 2.92 -1.27 90)
+		(size 0.9 1.5)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "df668b82-a7c7-4751-8c30-789b3ee7f884")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/lib/lcsc.3dshapes/SENSOR-SMD_L5.0-W4.0-H4.0-LS7.0-P2.54.wrl"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 90)
+		)
+	)
+)

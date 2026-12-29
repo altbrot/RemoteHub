@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <!-- 512 MB RAM: Workstation-GC ohne Hintergrund-GC hält den Speicherbedarf klein -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <!-- Kein ICU auf dem Pi nötig; Formatierung für die Oberfläche passiert im Browser -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Vorkompiliert: der Cortex-A7 braucht sonst lange für den JIT beim Start.
+         Nicht als globale Eigenschaft setzen, sonst greift es auf das WASM-Projekt durch. -->
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RemoteHub.Contracts\RemoteHub.Contracts.csproj" />
+    <ProjectReference Include="..\RemoteHub.Core\RemoteHub.Core.csproj" />
+    <ProjectReference Include="..\RemoteHub.Drivers.AndroidTv\RemoteHub.Drivers.AndroidTv.csproj" />
+    <ProjectReference Include="..\RemoteHub.Drivers.Bluetooth\RemoteHub.Drivers.Bluetooth.csproj" />
+    <ProjectReference Include="..\RemoteHub.Drivers.Denon\RemoteHub.Drivers.Denon.csproj" />
+    <ProjectReference Include="..\RemoteHub.Drivers.Fake\RemoteHub.Drivers.Fake.csproj" />
+    <ProjectReference Include="..\RemoteHub.Drivers.Ir\RemoteHub.Drivers.Ir.csproj" />
+    <ProjectReference Include="..\RemoteHub.Drivers.WebOs\RemoteHub.Drivers.WebOs.csproj" />
+    <ProjectReference Include="..\RemoteHub.Gpio\RemoteHub.Gpio.csproj" />
+    <ProjectReference Include="..\RemoteHub.Input\RemoteHub.Input.csproj" />
+    <ProjectReference Include="..\RemoteHub.Web\RemoteHub.Web.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Öffentlicher Schlüssel für die Signatur der Update-Pakete; dieselbe Datei nutzt update.sh auf dem Pi -->
+    <EmbeddedResource Include="..\..\scripts\pi\system\update-key.pem" LogicalName="update-key.pem" />
+  </ItemGroup>
+
+</Project>

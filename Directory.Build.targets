@@ -1,0 +1,12 @@
+<Project>
+
+  <!-- Self-contained Builds für den Pi enthalten die Laufzeit aus dem SDK. Ist sie älter als die Pakete
+       (DotNetPackagesVersion in Directory.Packages.props), fehlen dem Pi womöglich Sicherheitskorrekturen.
+       Abhilfe: das apt-Paket dotnet-sdk-10.0 aktualisieren. -->
+  <Target Name="RemoteHubCheckBundledRuntime"
+          BeforeTargets="PrepareForPublish"
+          Condition="'$(SelfContained)' == 'true' and '$(DotNetPackagesVersion)' != '' and $([MSBuild]::VersionLessThan('$(BundledNETCoreAppPackageVersion)', '$(DotNetPackagesVersion)'))">
+    <Error Text="Das SDK $(NETCoreSdkVersion) liefert die Laufzeit $(BundledNETCoreAppPackageVersion) mit, die Pakete sind auf $(DotNetPackagesVersion). SDK aktualisieren, dann erneut veröffentlichen." />
+  </Target>
+
+</Project>

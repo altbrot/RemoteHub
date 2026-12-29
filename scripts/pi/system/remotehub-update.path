@@ -1,0 +1,11 @@
+# RemoteHub: installiert ein Update, sobald der Hub /run/remotehub/update anlegt (System → Update in der Oberfläche).
+# Der Dienst selbst darf das nicht (NoNewPrivileges, eigener Benutzer). Installiert von scripts/pi/install.sh.
+[Unit]
+Description=RemoteHub: Update auf Anforderung des Hubs
+
+[Path]
+PathExists=/run/remotehub/update
+Unit=remotehub-update.service
+
+[Install]
+WantedBy=multi-user.target

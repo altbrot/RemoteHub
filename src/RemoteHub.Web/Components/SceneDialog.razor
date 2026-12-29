@@ -1,0 +1,503 @@
+@inject HubApi Api
+
+<MudDialog>
+    <DialogContent>
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_error</MudAlert>
+        }
+        @if (_missingDevices > 0)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                @(_missingDevices == 1 ? "Ein Gerät" : $"{_missingDevices} Geräte") der Szene gibt es nicht mehr; beim Speichern fällt es weg.
+            </MudAlert>
+        }
+
+        <MudStack Row="true" Spacing="3" Class="mb-2">
+            <MudTextField T="string" Label="Name" Variant="Variant.Outlined" @bind-Value="_name" MaxLength="100" Required="true"
+                          AutoFocus="@(Scene is null)" Error="@HasError("Name")" ErrorText="@ErrorFor("Name")"
+                          HelperText="z. B. Fernsehen, Shield, Musik" Class="flex-grow-1" />
+            <MudSelect T="string" Label="Symbol" Variant="Variant.Outlined" @bind-Value="_icon" ToStringFunc="SceneIcon.Label"
+                       Style="max-width: 12rem" Error="@HasError("Icon")" ErrorText="@ErrorFor("Icon")">
+                @foreach (var icon in SceneIcons.All)
+                {
+                    <MudSelectItem Value="icon">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudIcon Icon="@SceneIcon.For(icon)" Size="Size.Small" />
+                            <span>@SceneIcon.Label(icon)</span>
+                        </MudStack>
+                    </MudSelectItem>
+                }
+            </MudSelect>
+        </MudStack>
+
+        <MudTabs @bind-ActivePanelIndex="_tab" Elevation="0" TabPanelsClass="pt-3">
+        <MudTabPanel Text="Geräte">
+        <MudText Typo="Typo.caption" Class="mb-2 d-block">
+            Ausgewählte Geräte werden eingeschaltet, alle anderen beim Start der Szene ausgeschaltet.
+            Eingang und Lautstärke leer lassen, wenn sie sich nicht ändern sollen.
+        </MudText>
+        @if (Devices.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="mb-2">Noch keine Geräte angelegt.</MudText>
+        }
+        @foreach (var device in Devices)
+        {
+            var edit = _devices[device.Id];
+            var caps = device.Capabilities;
+            var field = FieldFor(device.Id);
+            <MudPaper Outlined="true" Class="pa-2 mb-2" @key="device.Id">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                    <MudCheckBox T="bool" Value="edit.Selected" ValueChanged="v => edit.Selected = v" Label="@device.Name" Class="scene-device-check" />
+                    @if (edit.Selected)
+                    {
+                        @if (caps.Inputs.Count > 0 || edit.Input is not null)
+                        {
+                            <div style="flex: 0 1 15rem; min-width: 10rem">
+                                <MudSelect T="string" Label="Eingang" Margin="Margin.Dense" Variant="Variant.Outlined" Clearable="true" Placeholder="nicht ändern"
+                                           Value="edit.Input" ValueChanged="v => edit.Input = v" ToStringFunc="id => InputLabel(device, id)"
+                                           Error="@HasError($"{field}.Input")" ErrorText="@ErrorFor($"{field}.Input")">
+                                    @foreach (var input in caps.Inputs)
+                                    {
+                                        <MudSelectItem Value="input.Id">@input.Label</MudSelectItem>
+                                    }
+                                    @if (edit.Input is { } current && caps.Inputs.All(i => !string.Equals(i.Id, current, StringComparison.OrdinalIgnoreCase)))
+                                    {
+                                        <MudSelectItem Value="current">@current</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </div>
+                        }
+                        @if (caps.Volume is { } range)
+                        {
+                            <div style="width: 9rem">
+                                <MudNumericField T="decimal?" Label="Lautstärke" Margin="Margin.Dense" Variant="Variant.Outlined" Clearable="true" Placeholder="nicht ändern"
+                                                 Value="edit.Volume" ValueChanged="v => edit.Volume = v" Min="range.Min" Max="range.Max" Step="range.Step"
+                                                 HelperText="@($"{range.Min}–{range.Max}")"
+                                                 Error="@HasError($"{field}.Volume")" ErrorText="@ErrorFor($"{field}.Volume")" />
+                            </div>
+                        }
+                        @if (caps.Power == PowerControl.None)
+                        {
+                            <MudText Typo="Typo.caption">lässt sich nicht ein- oder ausschalten</MudText>
+                        }
+                    }
+                </MudStack>
+                @if (ErrorFor(field) is { } error)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Error">@error</MudText>
+                }
+            </MudPaper>
+        }
+
+        </MudTabPanel>
+
+        <MudTabPanel Text="Tasten">
+        <MudText Typo="Typo.caption" Class="mb-3 d-block">
+            Welches Gerät die Tasten der Fernbedienung bekommt. Ein Gerät erhält nur die Tasten seiner Gruppe, die es kennt.
+            Das Gerät muss dafür nicht in der Szene eingeschaltet werden, z. B. die Bluetooth-Tastatur.
+        </MudText>
+        @foreach (var group in RemoteKeys.Groups)
+        {
+            var groupId = group.Id;
+            <div class="d-flex align-center flex-wrap gap-3 mb-2" @key="groupId">
+                <div style="width: 15rem">
+                    <MudText Typo="Typo.body2">@group.Label</MudText>
+                    <MudText Typo="Typo.caption">@GroupSummary(group)</MudText>
+                </div>
+                <div style="flex: 0 1 20rem; min-width: 12rem">
+                    <MudSelect T="int?" Label="Gerät" Margin="Margin.Dense" Variant="Variant.Outlined" Clearable="true" Placeholder="nicht belegt"
+                               Value="_groups.GetValueOrDefault(groupId)" ValueChanged="id => _groups[groupId] = id"
+                               ToStringFunc="id => DeviceCoverage(id, group)"
+                               Error="@HasError($"Keys.Groups.{groupId}")" ErrorText="@ErrorFor($"Keys.Groups.{groupId}")">
+                        @foreach (var device in Devices.Where(d => Coverage(d, group) > 0))
+                        {
+                            <MudSelectItem T="int?" Value="device.Id">@DeviceCoverage(device.Id, group)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </div>
+            </div>
+        }
+
+        <div class="d-flex align-center flex-wrap gap-3 mb-2">
+            <div style="width: 15rem">
+                <MudText Typo="Typo.body2">Tastatur</MudText>
+                <MudText Typo="Typo.caption">Buchstaben, Leertaste, Satzzeichen: Tasten physischer Fernbedienungen ohne Belegung</MudText>
+            </div>
+            <div style="flex: 0 1 20rem; min-width: 12rem">
+                <MudSelect T="int?" Label="Gerät" Margin="Margin.Dense" Variant="Variant.Outlined" Clearable="true"
+                           Placeholder="@(KeyboardDevices.Any() ? "nicht belegt" : "kein passendes Gerät")"
+                           Disabled="@(!KeyboardDevices.Any() && _keyboard is null)"
+                           Value="_keyboard" ValueChanged="id => _keyboard = id" ToStringFunc="DeviceName"
+                           Error="@HasError("Keys.Keyboard")" ErrorText="@ErrorFor("Keys.Keyboard")">
+                    @foreach (var device in KeyboardDevices)
+                    {
+                        <MudSelectItem T="int?" Value="device.Id">@device.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
+        </div>
+
+        <MudText Typo="Typo.subtitle2" Class="mt-4">Einzelne Tasten abweichend belegen</MudText>
+        <MudText Typo="Typo.caption" Class="mb-2 d-block">z. B. „Info“ an die Bluetooth-Tastatur, obwohl das Steuerkreuz an die Shield geht.</MudText>
+        @for (var i = 0; i < _overrides.Count; i++)
+        {
+            var index = i;
+            var binding = _overrides[index];
+            <MudPaper Outlined="true" Class="pa-2 mb-2" @key="binding">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                    <div style="flex: 0 1 12rem; min-width: 9rem">
+                        <MudSelect T="string" Label="Taste" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                   Value="binding.Key" ValueChanged="k => binding.Key = k" ToStringFunc="KeyLabel">
+                            @foreach (var key in RemoteKeys.All)
+                            {
+                                <MudSelectItem Value="key.Id">@KeyLabel(key.Id)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </div>
+                    @DeviceAndCommand(binding.DeviceId, id => SelectDevice(binding, id), binding.Command, c => binding.Command = c)
+                    <MudSpacer />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" OnClick="() => _overrides.RemoveAt(index)" aria-label="Belegung löschen" />
+                </MudStack>
+                @if (ErrorFor($"Keys.Overrides[{index}]") is { } error)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Error">@error</MudText>
+                }
+            </MudPaper>
+        }
+        <MudButton StartIcon="@Icons.Material.Filled.Add" Variant="Variant.Text" OnClick="() => _overrides.Add(new BindingEdit())">Taste abweichend belegen</MudButton>
+
+        <MudText Typo="Typo.subtitle2" Class="mt-4">Zusatztasten</MudText>
+        <MudText Typo="Typo.caption" Class="mb-2 d-block">Eigene Tasten mit Beschriftung, z. B. „EPG“ → Bluetooth-Tastatur „EPG“ (Taste e für Kodi).</MudText>
+        @for (var i = 0; i < _extras.Count; i++)
+        {
+            var index = i;
+            var extra = _extras[index];
+            <MudPaper Outlined="true" Class="pa-2 mb-2" @key="extra">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                    <div style="flex: 0 1 10rem; min-width: 8rem">
+                        <MudTextField T="string" Label="Beschriftung" Margin="Margin.Dense" Variant="Variant.Outlined" MaxLength="30"
+                                      Value="extra.Label" ValueChanged="l => extra.Label = l" />
+                    </div>
+                    @DeviceAndCommand(extra.DeviceId, id => SelectDevice(extra, id), extra.Command, c => extra.Command = c)
+                    <MudSpacer />
+                    <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Disabled="index == 0"
+                                   OnClick="() => Move(_extras, index, -1)" aria-label="nach oben" />
+                    <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Disabled="index == _extras.Count - 1"
+                                   OnClick="() => Move(_extras, index, 1)" aria-label="nach unten" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" OnClick="() => _extras.RemoveAt(index)" aria-label="Zusatztaste löschen" />
+                </MudStack>
+                @if (ErrorFor($"Keys.Extras[{index}]") is { } error)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Error">@error</MudText>
+                }
+            </MudPaper>
+        }
+        <MudButton StartIcon="@Icons.Material.Filled.Add" Variant="Variant.Text" OnClick="() => _extras.Add(new ExtraEdit())">Zusatztaste hinzufügen</MudButton>
+        </MudTabPanel>
+
+        <MudTabPanel Text="Weitere Schritte">
+        <MudText Typo="Typo.caption" Class="mb-2 d-block">
+            Laufen der Reihe nach, wenn alle Geräte eingeschaltet sind, z. B. „Home“ an die Shield.
+        </MudText>
+        @for (var i = 0; i < _steps.Count; i++)
+        {
+            var index = i;
+            var step = _steps[index];
+            <MudPaper Outlined="true" Class="pa-2 mb-2" @key="step">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                    <div style="width: 8rem">
+                        <MudSelect T="SceneStepKind" Label="Art" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                   Value="step.Kind" ValueChanged="k => step.Kind = k" ToStringFunc="KindLabel">
+                            <MudSelectItem Value="SceneStepKind.Command">Befehl</MudSelectItem>
+                            <MudSelectItem Value="SceneStepKind.Delay">Warten</MudSelectItem>
+                        </MudSelect>
+                    </div>
+                    @if (step.Kind == SceneStepKind.Command)
+                    {
+                        <div style="flex: 0 1 12rem; min-width: 9rem">
+                            <MudSelect T="int?" Label="Gerät" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                       Value="step.DeviceId" ValueChanged="id => SelectStepDevice(step, id)" ToStringFunc="DeviceName">
+                                @foreach (var device in Devices.Where(d => d.Capabilities.Commands.Count > 0))
+                                {
+                                    <MudSelectItem T="int?" Value="device.Id">@device.Name</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </div>
+                        <div style="flex: 0 1 12rem; min-width: 9rem">
+                            <MudSelect T="string" Label="Befehl" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                       Value="step.Command" ValueChanged="c => step.Command = c" ToStringFunc="c => CommandLabel(step.DeviceId, c)"
+                                       Disabled="step.DeviceId is null">
+                                @foreach (var command in CommandsOf(step.DeviceId))
+                                {
+                                    <MudSelectItem Value="command.Id">@command.Label</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </div>
+                    }
+                    else
+                    {
+                        <div style="width: 8rem">
+                            <MudNumericField T="decimal" Label="Sekunden" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                             Value="step.Seconds" ValueChanged="s => step.Seconds = s" Min="0" Max="60" Step="0.5m" />
+                        </div>
+                    }
+                    <MudSpacer />
+                    <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Disabled="index == 0"
+                                   OnClick="() => Move(_steps, index, -1)" aria-label="nach oben" />
+                    <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Disabled="index == _steps.Count - 1"
+                                   OnClick="() => Move(_steps, index, 1)" aria-label="nach unten" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" OnClick="() => _steps.RemoveAt(index)" aria-label="Schritt löschen" />
+                </MudStack>
+                @if (ErrorFor($"Steps[{index}]") is { } error)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Error">@error</MudText>
+                }
+            </MudPaper>
+        }
+        <MudButton StartIcon="@Icons.Material.Filled.Add" Variant="Variant.Text" OnClick="AddStep">Schritt hinzufügen</MudButton>
+        </MudTabPanel>
+        </MudTabs>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Abbrechen</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="_saving">
+            @(Scene is null ? "Anlegen" : "Speichern")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired] public List<DeviceInfo> Devices { get; set; } = [];
+
+    /// <summary>Zu bearbeitende Szene; fehlt beim Anlegen.</summary>
+    [Parameter] public SceneInfo? Scene { get; set; }
+
+    private sealed class DeviceEdit
+    {
+        public bool Selected { get; set; }
+        public string? Input { get; set; }
+        public decimal? Volume { get; set; }
+    }
+
+    /// <summary>Taste oder Zusatztaste mit Gerät und Befehl.</summary>
+    private abstract class TargetEdit
+    {
+        public int? DeviceId { get; set; }
+        public string? Command { get; set; }
+    }
+
+    private sealed class BindingEdit : TargetEdit
+    {
+        public string? Key { get; set; }
+    }
+
+    private sealed class ExtraEdit : TargetEdit
+    {
+        public string Label { get; set; } = "";
+    }
+
+    private sealed class StepEdit
+    {
+        public SceneStepKind Kind { get; set; } = SceneStepKind.Command;
+        public int? DeviceId { get; set; }
+        public string? Command { get; set; }
+        public decimal Seconds { get; set; } = 1;
+    }
+
+    private string _name = "";
+    private string _icon = SceneIcons.Default;
+    private readonly Dictionary<int, DeviceEdit> _devices = [];
+    private readonly List<StepEdit> _steps = [];
+    private readonly Dictionary<string, int?> _groups = [];
+    private readonly List<BindingEdit> _overrides = [];
+    private readonly List<ExtraEdit> _extras = [];
+    private int? _keyboard;
+    private int _tab;
+    private int _missingDevices;
+    /// <summary>Geräte in der Reihenfolge der letzten Anfrage, um Fehler wie „Devices[1]“ zuzuordnen.</summary>
+    private List<int> _requestOrder = [];
+    private IReadOnlyDictionary<string, string> _fieldErrors = new Dictionary<string, string>();
+    private string? _error;
+    private bool _saving;
+
+    protected override void OnInitialized()
+    {
+        foreach (var device in Devices)
+        {
+            var target = Scene?.Devices.FirstOrDefault(d => d.DeviceId == device.Id);
+            _devices[device.Id] = new DeviceEdit { Selected = target is not null, Input = target?.Input, Volume = target?.Volume };
+        }
+        if (Scene is not null)
+        {
+            _name = Scene.Name;
+            _icon = SceneIcons.All.Contains(Scene.Icon) ? Scene.Icon : SceneIcons.Default;
+            _missingDevices = Scene.Devices.Count(d => !_devices.ContainsKey(d.DeviceId));
+            _steps.AddRange(Scene.Steps.Select(s => new StepEdit
+            {
+                Kind = s.Kind,
+                DeviceId = s.DeviceId,
+                Command = s.Command,
+                Seconds = (s.DelayMs ?? 1000) / 1000m,
+            }));
+            foreach (var (group, deviceId) in Scene.Keys.Groups ?? new Dictionary<string, int>())
+            {
+                _groups[group] = deviceId;
+            }
+            _overrides.AddRange((Scene.Keys.Overrides ?? []).Select(o => new BindingEdit { Key = o.Key, DeviceId = o.DeviceId, Command = o.Command }));
+            _extras.AddRange((Scene.Keys.Extras ?? []).Select(e => new ExtraEdit { Label = e.Label, DeviceId = e.DeviceId, Command = e.Command }));
+            _keyboard = Scene.Keys.Keyboard;
+        }
+    }
+
+    /// <summary>Geräte, die beliebige Tasten einer Tastatur annehmen (Bluetooth-Tastatur).</summary>
+    private IEnumerable<DeviceInfo> KeyboardDevices => Devices.Where(d => d.Capabilities.Keyboard);
+
+    private static string KindLabel(SceneStepKind kind) => kind == SceneStepKind.Delay ? "Warten" : "Befehl";
+
+    private static string InputLabel(DeviceInfo device, string? id) =>
+        id is null ? "" : device.Capabilities.Inputs.FirstOrDefault(i => string.Equals(i.Id, id, StringComparison.OrdinalIgnoreCase))?.Label ?? id;
+
+    private string DeviceName(int? id) => Devices.FirstOrDefault(d => d.Id == id)?.Name ?? (id is null ? "" : $"Gerät {id}");
+
+    private IReadOnlyList<DeviceCommand> CommandsOf(int? deviceId) =>
+        Devices.FirstOrDefault(d => d.Id == deviceId)?.Capabilities.Commands ?? [];
+
+    private string CommandLabel(int? deviceId, string? command) => CommandText.Label(CommandsOf(deviceId), command);
+
+    private void SelectStepDevice(StepEdit step, int? deviceId)
+    {
+        step.DeviceId = deviceId;
+        if (CommandsOf(deviceId).All(c => c.Id != step.Command))
+        {
+            step.Command = null;
+        }
+    }
+
+    private void AddStep() => _steps.Add(new StepEdit());
+
+    private static void Move<T>(List<T> list, int index, int offset)
+    {
+        var item = list[index];
+        list.RemoveAt(index);
+        list.Insert(index + offset, item);
+    }
+
+    /// <summary>Wie viele Tasten der Gruppe das Gerät kennt.</summary>
+    private static int Coverage(DeviceInfo device, KeyGroup group) =>
+        group.Keys.Count(k => device.Capabilities.Commands.Any(c => string.Equals(c.Id, k.Id, StringComparison.OrdinalIgnoreCase)));
+
+    private string DeviceCoverage(int? deviceId, KeyGroup group) =>
+        Devices.FirstOrDefault(d => d.Id == deviceId) is { } device
+            ? $"{device.Name} ({Coverage(device, group)} von {group.Keys.Count} Tasten)"
+            : deviceId is null ? "" : $"Gerät {deviceId}";
+
+    private static string GroupSummary(KeyGroup group) => group.Id == RemoteKeys.Channels.Id
+        ? "0–9, Kanal +/−, EPG"
+        : string.Join(", ", group.Keys.Select(k => k.Label));
+
+    private static string KeyLabel(string? key) =>
+        key is null ? "" : RemoteKeys.Find(key) is { } found
+            ? found.Id.StartsWith("Digit", StringComparison.Ordinal) ? $"Ziffer {found.Label}" : found.Label
+            : key;
+
+    private void SelectDevice(TargetEdit target, int? deviceId)
+    {
+        target.DeviceId = deviceId;
+        if (CommandsOf(deviceId).All(c => c.Id != target.Command))
+        {
+            target.Command = null;
+        }
+    }
+
+    /// <summary>Auswahl von Gerät und Befehl, für einzeln belegte Tasten und Zusatztasten.</summary>
+    private RenderFragment DeviceAndCommand(int? deviceId, Action<int?> deviceChanged, string? command, Action<string?> commandChanged) =>
+        @<text>
+            <div style="flex: 0 1 12rem; min-width: 9rem">
+                <MudSelect T="int?" Label="Gerät" Margin="Margin.Dense" Variant="Variant.Outlined"
+                           Value="deviceId" ValueChanged="deviceChanged" ToStringFunc="DeviceName">
+                    @foreach (var device in Devices.Where(d => d.Capabilities.Commands.Count > 0))
+                    {
+                        <MudSelectItem T="int?" Value="device.Id">@device.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
+            <div style="flex: 0 1 12rem; min-width: 9rem">
+                <MudSelect T="string" Label="Befehl" Margin="Margin.Dense" Variant="Variant.Outlined"
+                           Value="command" ValueChanged="commandChanged" ToStringFunc="c => CommandLabel(deviceId, c)"
+                           Disabled="deviceId is null">
+                    @foreach (var item in CommandsOf(deviceId))
+                    {
+                        <MudSelectItem Value="item.Id">@item.Label</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
+        </text>;
+
+    private string FieldFor(int deviceId) => _requestOrder.IndexOf(deviceId) is var index and >= 0 ? $"Devices[{index}]" : "-";
+
+    private bool HasError(string field) => _fieldErrors.ContainsKey(field);
+
+    private string? ErrorFor(string field) => _fieldErrors.GetValueOrDefault(field);
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+        _fieldErrors = new Dictionary<string, string>();
+        try
+        {
+            var selected = Devices.Where(d => _devices[d.Id].Selected).ToList();
+            _requestOrder = selected.Select(d => d.Id).ToList();
+            var request = new SceneRequest(
+                _name,
+                selected.Select(d => new SceneDevice(d.Id, _devices[d.Id].Input, _devices[d.Id].Volume)).ToList(),
+                _steps.Select(s => s.Kind == SceneStepKind.Delay
+                    ? new SceneStep(SceneStepKind.Delay, DelayMs: (int)Math.Round(s.Seconds * 1000))
+                    : new SceneStep(SceneStepKind.Command, s.DeviceId, s.Command)).ToList(),
+                _icon,
+                new SceneKeys(
+                    _groups.Where(g => g.Value is not null).ToDictionary(g => g.Key, g => g.Value!.Value),
+                    _overrides.Select(o => new SceneKeyBinding(o.Key ?? "", o.DeviceId ?? 0, o.Command ?? "")).ToList(),
+                    _extras.Select(e => new SceneExtraKey(e.Label, e.DeviceId ?? 0, e.Command ?? "")).ToList(),
+                    _keyboard));
+            var saved = Scene is null ? await Api.CreateSceneAsync(request) : await Api.UpdateSceneAsync(Scene.Id, request);
+            MudDialog.Close(DialogResult.Ok(saved));
+        }
+        catch (ApiException ex) when (ex.FieldErrors.Count > 0)
+        {
+            _fieldErrors = ex.FieldErrors;
+            // Fehler, die keinem Feld zugeordnet werden können, oben anzeigen
+            var shown = new HashSet<string>(["Name", "Icon"]);
+            foreach (var id in _requestOrder)
+            {
+                var field = FieldFor(id);
+                shown.UnionWith([field, $"{field}.Input", $"{field}.Volume"]);
+            }
+            shown.UnionWith(Enumerable.Range(0, _steps.Count).Select(i => $"Steps[{i}]"));
+            shown.UnionWith(RemoteKeys.Groups.Select(g => $"Keys.Groups.{g.Id}"));
+            shown.Add("Keys.Keyboard");
+            shown.UnionWith(Enumerable.Range(0, _overrides.Count).Select(i => $"Keys.Overrides[{i}]"));
+            shown.UnionWith(Enumerable.Range(0, _extras.Count).Select(i => $"Keys.Extras[{i}]"));
+            var other = ex.FieldErrors.Where(e => !shown.Contains(e.Key)).Select(e => e.Value).ToList();
+            _error = other.Count > 0 ? string.Join(" ", other) : null;
+            // Zum Reiter mit dem ersten Fehler wechseln
+            var first = ex.FieldErrors.Keys.FirstOrDefault(k => k.StartsWith("Devices", StringComparison.Ordinal)
+                || k.StartsWith("Keys", StringComparison.Ordinal) || k.StartsWith("Steps", StringComparison.Ordinal));
+            if (first is not null)
+            {
+                _tab = first.StartsWith("Devices", StringComparison.Ordinal) ? 0 : first.StartsWith("Keys", StringComparison.Ordinal) ? 1 : 2;
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

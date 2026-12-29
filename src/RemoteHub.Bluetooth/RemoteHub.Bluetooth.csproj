@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Wird auch im getrimmten Testwerkzeug verwendet -->
+    <IsTrimmable>true</IsTrimmable>
+    <!-- LibraryImport (Bluetooth-Sockets über libc) -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="RemoteHub.Drivers.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- D-Bus ohne Laufzeit-Codeerzeugung, AOT- und trimming-tauglich -->
+    <PackageReference Include="Tmds.DBus.Protocol" />
+  </ItemGroup>
+
+</Project>

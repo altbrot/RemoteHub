@@ -1,0 +1,26 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RemoteHub.Bluetooth/RemoteHub.Bluetooth.csproj" />
+    <Project Path="src/RemoteHub.Contracts/RemoteHub.Contracts.csproj" />
+    <Project Path="src/RemoteHub.Core/RemoteHub.Core.csproj" />
+    <Project Path="src/RemoteHub.Drivers.AndroidTv/RemoteHub.Drivers.AndroidTv.csproj" />
+    <Project Path="src/RemoteHub.Drivers.Bluetooth/RemoteHub.Drivers.Bluetooth.csproj" />
+    <Project Path="src/RemoteHub.Drivers.Denon/RemoteHub.Drivers.Denon.csproj" />
+    <Project Path="src/RemoteHub.Drivers.Fake/RemoteHub.Drivers.Fake.csproj" />
+    <Project Path="src/RemoteHub.Drivers.Ir/RemoteHub.Drivers.Ir.csproj" />
+    <Project Path="src/RemoteHub.Drivers.WebOs/RemoteHub.Drivers.WebOs.csproj" />
+    <Project Path="src/RemoteHub.Gpio/RemoteHub.Gpio.csproj" />
+    <Project Path="src/RemoteHub.Input/RemoteHub.Input.csproj" />
+    <Project Path="src/RemoteHub.Ir/RemoteHub.Ir.csproj" />
+    <Project Path="src/RemoteHub.Server/RemoteHub.Server.csproj" />
+    <Project Path="src/RemoteHub.Web/RemoteHub.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RemoteHub.Core.Tests/RemoteHub.Core.Tests.csproj" />
+    <Project Path="tests/RemoteHub.Drivers.Tests/RemoteHub.Drivers.Tests.csproj" />
+    <Project Path="tests/RemoteHub.Server.Tests/RemoteHub.Server.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/RemoteHub.Probe/RemoteHub.Probe.csproj" />
+  </Folder>
+</Solution>

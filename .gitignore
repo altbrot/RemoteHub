@@ -1,0 +1,35 @@
+# Build
+bin/
+obj/
+artifacts/
+TestResults/
+*.binlog
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Lokale Einstellungen und Geheimnisse
+appsettings.Local.json
+*.key
+*.pfx
+*.env
+
+# Messergebnisse vom Pi
+measurements/
+
+# KiCad: lokale Ansicht, Verlauf, Sicherungen, Sperrdateien
+*.kicad_prl
+.history/
+*-backups/
+_autosave-*
+*.lck
+~*.lck
+fp-info-cache
+# Freerouting-Zwischendateien (Plugin)
+*.dsn
+*.ses
+freerouting.json

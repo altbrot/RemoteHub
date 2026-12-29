@@ -1,0 +1,11 @@
+# RemoteHub: startet den Pi neu, sobald der Hub /run/remotehub/reboot anlegt (Taster 5 s gehalten).
+# Der Dienst selbst darf nicht neu starten (NoNewPrivileges, eigener Benutzer). Installiert von scripts/pi/install.sh.
+[Unit]
+Description=RemoteHub: Neustart auf Anforderung des Hubs
+
+[Path]
+PathExists=/run/remotehub/reboot
+Unit=remotehub-reboot.service
+
+[Install]
+WantedBy=multi-user.target

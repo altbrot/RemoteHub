@@ -1,0 +1,48 @@
+# Release: Tag v<version> pushen (z. B. git tag v0.2.0 && git push origin v0.2.0).
+# Baut für den Pi (linux-arm), signiert das Update-Paket und legt ein GitHub Release an. Der Hub findet es unter
+# System → Update („Nach Updates suchen“). Ablauf und Schlüssel: docs/release.md
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Version aus dem Tag
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "Tag $GITHUB_REF_NAME ist keine Version wie v1.2.3" >&2; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Testen
+        run: dotnet test
+
+      - name: Bauen (linux-arm, self-contained)
+        run: scripts/publish.sh
+
+      - name: Update-Paket signieren
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          [ -n "$UPDATE_SIGNING_KEY" ] || { echo "Secret UPDATE_SIGNING_KEY fehlt (docs/release.md)" >&2; exit 1; }
+          scripts/package.sh
+
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=()
+          [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" artifacts/release/remotehub-"$VERSION"-linux-arm.tar \
+            --title "RemoteHub $VERSION" --generate-notes "${prerelease[@]}"

@@ -1,0 +1,9 @@
+# RemoteHub: Neustart, ausgelöst von remotehub-reboot.path. Installiert von scripts/pi/install.sh.
+[Unit]
+Description=RemoteHub: Pi neu starten
+
+[Service]
+Type=oneshot
+# Zuerst die Anforderung löschen, sonst löst die Path-Unit gleich noch einmal aus
+ExecStart=/bin/rm -f /run/remotehub/reboot
+ExecStart=/usr/bin/systemctl reboot

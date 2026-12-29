@@ -1,0 +1,312 @@
+@inject HubApi Api
+@inject ISnackbar Snackbar
+
+<MudCard Elevation="1" Class="device-card">
+    <MudCardHeader>
+        <CardHeaderAvatar>
+            <MudAvatar Color="@StatusColor" Variant="Variant.Outlined" title="@StatusText" aria-label="@StatusText">
+                <MudIcon Icon="@StatusIcon" />
+            </MudAvatar>
+        </CardHeaderAvatar>
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6">@Device.Name</MudText>
+            <MudText Typo="Typo.caption">@DriverName@ConnectionSuffix</MudText>
+        </CardHeaderContent>
+        <CardHeaderActions>
+            <MudMenu Icon="@Icons.Material.Filled.MoreVert" AriaLabel="Aktionen">
+                <MudMenuItem Icon="@Icons.Material.Filled.Edit" OnClick="OnEdit">Bearbeiten</MudMenuItem>
+                @if (Caps.Pairing != PairingKind.None)
+                {
+                    <MudMenuItem Icon="@Icons.Material.Filled.Link" OnClick="OnPair">Koppeln</MudMenuItem>
+                }
+                @if (Caps.CanUnpair)
+                {
+                    <MudMenuItem Icon="@Icons.Material.Filled.LinkOff" OnClick="OnUnpair">Kopplung aufheben</MudMenuItem>
+                }
+                @if (Device.DriverType == "ir")
+                {
+                    <MudMenuItem Icon="@Icons.Material.Filled.SettingsRemote" OnClick="OnIrCodes">IR-Codes anlernen</MudMenuItem>
+                    @if (Caps.Power != PowerControl.None)
+                    {
+                        <MudMenuItem Icon="@Icons.Material.Filled.Help" OnClick="() => CorrectAsync(PowerState.On)">Zustand korrigieren: ist an</MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Help" OnClick="() => CorrectAsync(PowerState.Off)">Zustand korrigieren: ist aus</MudMenuItem>
+                    }
+                }
+                <MudMenuItem Icon="@Icons.Material.Filled.Delete" OnClick="OnDelete">Löschen</MudMenuItem>
+            </MudMenu>
+        </CardHeaderActions>
+    </MudCardHeader>
+
+    <MudProgressLinear Indeterminate="true" Class="@(_busy ? "" : "invisible")" />
+
+    <MudCardContent>
+        @if (Device.Error is not null)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@Device.Error</MudAlert>
+        }
+
+        @if (State.NeedsPairing)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                Noch nicht gekoppelt. Erst danach lässt sich das Gerät steuern.
+            </MudAlert>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Link" OnClick="OnPair">Koppeln</MudButton>
+        }
+        else
+        {
+
+        @if (Caps.Power != PowerControl.None)
+        {
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+                <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.PowerSettingsNew"
+                           Color="@(DisplayPower == PowerState.On ? Color.Success : Color.Default)"
+                           Variant="@(DisplayPower == PowerState.On ? Variant.Filled : Variant.Outlined)"
+                           OnClick="() => RunAsync(() => Api.SetPowerAsync(Device.Id, true))">Ein</MudButton>
+                <MudButton Size="Size.Small"
+                           Color="@(DisplayPower == PowerState.Off ? Color.Dark : Color.Default)"
+                           Variant="@(DisplayPower == PowerState.Off ? Variant.Filled : Variant.Outlined)"
+                           OnClick="() => RunAsync(() => Api.SetPowerAsync(Device.Id, false))">Aus</MudButton>
+                @if (!Caps.ReportsState)
+                {
+                    <MudText Typo="Typo.caption">vermuteter Zustand</MudText>
+                }
+            </MudStack>
+        }
+
+        @if (Caps.Inputs.Count > 0)
+        {
+            <MudSelect T="string" Label="Eingang" Dense="true" Variant="Variant.Outlined" Class="mb-3"
+                       Value="State.Input" ToStringFunc="InputLabel"
+                       ValueChanged="input => RunAsync(() => Api.SetInputAsync(Device.Id, input))">
+                @foreach (var input in Caps.Inputs)
+                {
+                    <MudSelectItem Value="input.Id">@input.Label</MudSelectItem>
+                }
+            </MudSelect>
+        }
+
+        @if (Caps.Volume is { } range)
+        {
+            <MudText Typo="Typo.body2">Lautstärke: @(State.Volume?.ToString() ?? "?")@(State.Muted == true ? " (stumm)" : "")</MudText>
+            <MudSlider T="decimal" Min="range.Min" Max="range.Max" Step="range.Step" Immediate="false"
+                       Value="_volume" ValueChanged="SetVolumeAsync" Class="mb-3" aria-label="Lautstärke" />
+        }
+
+        @if (HasDpad)
+        {
+            <div class="dpad mb-3">
+                <span></span>
+                <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowUp" Variant="Variant.Outlined" OnClick='() => CommandAsync("Up")' aria-label="Hoch" />
+                <span></span>
+                <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowLeft" Variant="Variant.Outlined" OnClick='() => CommandAsync("Left")' aria-label="Links" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick='() => CommandAsync("Ok")'>OK</MudButton>
+                <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowRight" Variant="Variant.Outlined" OnClick='() => CommandAsync("Right")' aria-label="Rechts" />
+                <span></span>
+                <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowDown" Variant="Variant.Outlined" OnClick='() => CommandAsync("Down")' aria-label="Runter" />
+                <span></span>
+            </div>
+        }
+
+        @if (ColorCommands.Count > 0)
+        {
+            <div class="d-flex gap-2 mb-3">
+                @foreach (var command in ColorCommands)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Style="@ColorStyle(command.Id)" Class="flex-grow-1"
+                               OnClick="() => CommandAsync(command.Id)">@command.Label</MudButton>
+                }
+            </div>
+        }
+
+        @if (HasKeypad)
+        {
+            <MudExpansionPanels Elevation="0" Dense="true" Class="mb-3">
+                <MudExpansionPanel Text="Ziffern" Dense="true">
+                    <div class="keypad">
+                        @foreach (var digit in KeypadOrder)
+                        {
+                            if (digit is null)
+                            {
+                                <span></span>
+                            }
+                            else
+                            {
+                                <MudButton Variant="Variant.Outlined" OnClick='() => CommandAsync($"Digit{digit}")'>@digit</MudButton>
+                            }
+                        }
+                    </div>
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+        }
+
+        @if (OtherCommands.Count > 0)
+        {
+            <div class="d-flex flex-wrap gap-2">
+                @foreach (var command in OtherCommands)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="() => CommandAsync(command.Id)">@command.Label</MudButton>
+                }
+            </div>
+        }
+        }
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private static readonly HashSet<string> DpadCommands = ["Up", "Down", "Left", "Right", "Ok"];
+
+    private static readonly Dictionary<string, string> ColorStyles = new()
+    {
+        [StandardCommands.Red.Id] = "background-color:#d32f2f;color:#fff",
+        [StandardCommands.Green.Id] = "background-color:#388e3c;color:#fff",
+        [StandardCommands.Yellow.Id] = "background-color:#fbc02d;color:#000",
+        [StandardCommands.Blue.Id] = "background-color:#1976d2;color:#fff",
+    };
+
+    [Parameter, EditorRequired] public DeviceInfo Device { get; set; } = null!;
+
+    [Parameter] public string DriverName { get; set; } = "";
+
+    [Parameter] public EventCallback OnEdit { get; set; }
+
+    [Parameter] public EventCallback OnDelete { get; set; }
+
+    [Parameter] public EventCallback OnPair { get; set; }
+
+    [Parameter] public EventCallback OnUnpair { get; set; }
+
+    [Parameter] public EventCallback OnIrCodes { get; set; }
+
+    /// <summary>Wie bei Harmony „Hilfe“: Der Hub vermutet einen falschen Zustand (jemand hat die Originalfernbedienung benutzt).</summary>
+    private Task CorrectAsync(PowerState power) =>
+        RunAsync(() => Api.SetAssumedStateAsync(Device.Id, new AssumedStateRequest(power, State.Input)));
+
+    /// <summary>Zustand nach einem eigenen Befehl, falls die Live-Verbindung gerade fehlt.</summary>
+    [Parameter] public EventCallback<DeviceState> OnStateChanged { get; set; }
+
+    private bool _busy;
+    private decimal _volume;
+
+    private DeviceCapabilities Caps => Device.Capabilities;
+
+    private DeviceState State => Device.State;
+
+    private bool HasDpad => DpadCommands.All(id => Caps.Commands.Any(c => c.Id == id));
+
+    /// <summary>Wie auf einer Fernbedienung: 1–9, darunter die 0 in der Mitte.</summary>
+    private static readonly int?[] KeypadOrder = [1, 2, 3, 4, 5, 6, 7, 8, 9, null, 0, null];
+
+    private static readonly HashSet<string> DigitCommands = [.. StandardCommands.Digits.Select(d => d.Id)];
+
+    private bool HasKeypad => DigitCommands.All(id => Caps.Commands.Any(c => c.Id == id));
+
+    private List<DeviceCommand> ColorCommands => Caps.Commands.Where(c => ColorStyles.ContainsKey(c.Id)).ToList();
+
+    private static string ColorStyle(string id) => ColorStyles[id];
+
+    /// <summary>Name zum Eingang; unbekannte Eingänge (z. B. eine App ohne Startpunkt) zeigen ihre Kennung.</summary>
+    private string? InputLabel(string? id) =>
+        id is null ? null : Caps.Inputs.FirstOrDefault(i => i.Id == id)?.Label ?? id;
+
+    /// <summary>Befehle ohne eigenes Bedienelement. „Power“ entfällt, wenn es die Ein/Aus-Knöpfe gibt.</summary>
+    private List<DeviceCommand> OtherCommands =>
+        Caps.Commands
+            .Where(c => !HasDpad || !DpadCommands.Contains(c.Id))
+            .Where(c => !ColorStyles.ContainsKey(c.Id))
+            .Where(c => !HasKeypad || !DigitCommands.Contains(c.Id))
+            .Where(c => Caps.Power == PowerControl.None || c.Id != StandardCommands.Power.Id)
+            .ToList();
+
+    /// <summary>Ohne Ein/Aus (z. B. Bluetooth-Tastatur) zeigt das Symbol die Verbindung statt des Ein/Aus-Zustands.</summary>
+    private bool ShowsConnection => Caps.Power == PowerControl.None && State.Connection != ConnectionState.NotApplicable;
+
+    /// <summary>Ohne Ein/Aus und ohne Verbindung (z. B. IR-Gerät nur mit Tasten): kein Zustand, neutrales Symbol.</summary>
+    private bool ShowsNothing => Caps.Power == PowerControl.None && !ShowsConnection;
+
+    /// <summary>
+    /// Ohne Rückmeldung (IR) gilt „unbekannt“ als aus, so rechnet auch der Hub: Er schaltet beim nächsten „Ein“
+    /// und sendet beim nächsten „Aus“ nichts.
+    /// </summary>
+    private PowerState DisplayPower => !Caps.ReportsState && State.Power == PowerState.Unknown ? PowerState.Off : State.Power;
+
+    private string StatusIcon =>
+        ShowsNothing ? Icons.Material.Filled.SettingsRemote
+        : ShowsConnection ? State.Connection == ConnectionState.Connected ? Icons.Material.Filled.Link : Icons.Material.Filled.LinkOff
+        : Icons.Material.Filled.PowerSettingsNew;
+
+    private Color StatusColor =>
+        ShowsNothing ? Color.Default
+        : ShowsConnection
+            ? State.Connection switch
+            {
+                ConnectionState.Connected => Color.Success,
+                ConnectionState.Connecting => Color.Warning,
+                _ => Color.Default,
+            }
+            : DisplayPower switch
+            {
+                PowerState.On => Color.Success,
+                PowerState.Off => Color.Default,
+                _ => Color.Warning,
+            };
+
+    private string StatusText =>
+        ShowsNothing ? "ohne Ein/Aus"
+        : ShowsConnection
+            ? State.Connection switch
+            {
+                ConnectionState.Connected => "verbunden",
+                ConnectionState.Connecting => "verbinde …",
+                _ => "nicht verbunden",
+            }
+            : DisplayPower switch
+            {
+                PowerState.On => Caps.ReportsState ? "an" : "an (vermutet)",
+                PowerState.Off => Caps.ReportsState ? "aus" : "aus (vermutet)",
+                _ => "Zustand unbekannt",
+            };
+
+    private string ConnectionSuffix => State.Connection switch
+    {
+        ConnectionState.Connected => " · verbunden",
+        ConnectionState.Connecting => " · verbinde …",
+        ConnectionState.Disconnected => " · nicht erreichbar",
+        _ => "",
+    };
+
+    protected override void OnParametersSet()
+    {
+        // Während eines eigenen Befehls nicht mit älteren Werten überschreiben
+        if (!_busy)
+        {
+            _volume = State.Volume ?? Caps.Volume?.Min ?? 0;
+        }
+    }
+
+    private Task SetVolumeAsync(decimal volume)
+    {
+        _volume = volume;
+        return RunAsync(() => Api.SetVolumeAsync(Device.Id, volume));
+    }
+
+    private Task CommandAsync(string command) => RunAsync(() => Api.SendCommandAsync(Device.Id, command));
+
+    /// <summary>Führt einen Befehl aus. Fehler erscheinen als Hinweis.</summary>
+    private async Task RunAsync(Func<Task<DeviceState>> action)
+    {
+        _busy = true;
+        try
+        {
+            await OnStateChanged.InvokeAsync(await action());
+        }
+        catch (Exception ex)
+        {
+            _volume = State.Volume ?? _volume;
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

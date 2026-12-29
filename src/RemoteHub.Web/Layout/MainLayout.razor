@@ -1,0 +1,64 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject LiveConnection Live
+
+<MudThemeProvider Theme="Theme" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="1">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="ToggleDrawer" aria-label="Menü" />
+        <MudText Typo="Typo.h6" Class="ml-3">RemoteHub</MudText>
+        <MudSpacer />
+        <MudTooltip Text="@LiveText">
+            <MudIcon Icon="@(Live.IsConnected ? Icons.Material.Filled.Wifi : Icons.Material.Filled.WifiOff)"
+                     Color="@(Live.IsConnected ? Color.Inherit : Color.Warning)" aria-label="@LiveText" />
+        </MudTooltip>
+    </MudAppBar>
+    <MudDrawer @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="2" Variant="DrawerVariant.Responsive">
+        <MudNavMenu>
+            <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Start</MudNavLink>
+            <MudNavLink Href="szenen" Icon="@Icons.Material.Filled.Theaters">Szenen bearbeiten</MudNavLink>
+            <MudNavLink Href="geraete" Icon="@Icons.Material.Filled.Devices">Geräte</MudNavLink>
+            <MudNavLink Href="fernbedienungen" Icon="@Icons.Material.Filled.SettingsRemote">Fernbedienungen</MudNavLink>
+            <MudNavLink Href="system" Icon="@Icons.Material.Filled.Settings">System</MudNavLink>
+            <MudNavLink Href="diagnose" Icon="@Icons.Material.Filled.MonitorHeart">Diagnose</MudNavLink>
+        </MudNavMenu>
+    </MudDrawer>
+    <MudMainContent>
+        <MudContainer MaxWidth="MaxWidth.Large" Class="py-4">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
+
+@code {
+    private bool _drawerOpen = true;
+
+    /// <summary>Beschriftungen nicht in Großbuchstaben, deutsche Wörter sind sonst schwer lesbar.</summary>
+    private static readonly MudTheme Theme = new()
+    {
+        Typography = new Typography { Button = new ButtonTypography { TextTransform = "none" } },
+    };
+
+    private string LiveText => Live.State switch
+    {
+        Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected => "Live-Verbindung steht",
+        Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Disconnected => "Keine Verbindung zum Hub",
+        _ => "Verbinde …",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Live.StateChanged += OnLiveStateChanged;
+        await Live.EnsureStartedAsync();
+    }
+
+    private void OnLiveStateChanged() => InvokeAsync(StateHasChanged);
+
+    private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
+
+    public void Dispose() => Live.StateChanged -= OnLiveStateChanged;
+}
