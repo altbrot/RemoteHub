@@ -272,7 +272,7 @@ Zurückgestellt, siehe Planänderung oben. Vorschlag für die Reihenfolge: zuers
 ### Phase 5 – OTA und Härtung (M)
 
 - Release-Pipeline: `linux-arm` bauen, signieren, als GitHub Release veröffentlichen (vorgezogen, fertig)
-- Updater: prüfen, laden, Signatur prüfen, umschalten, Gesundheitsprüfung, automatisch zurückrollen (vorgezogen, fertig; auf dem Pi noch zu testen)
+- Updater: prüfen, laden, Signatur prüfen, umschalten, Gesundheitsprüfung, automatisch zurückrollen (vorgezogen, fertig; auf dem Pi getestet, Zurückrollen nur in einer Sandbox)
 - Update-Seite in der Oberfläche (vorgezogen, fertig), eigene Updates für die Gerätedatenbank
 - systemd-Watchdog, begrenzte Logs
 
