@@ -10,6 +10,7 @@ using RemoteHub.Drivers.Ir;
 using RemoteHub.Drivers.WebOs;
 using RemoteHub.Gpio;
 using RemoteHub.Input;
+using RemoteHub.Mqtt;
 using RemoteHub.Server.Api;
 using RemoteHub.Server.Diagnostics;
 using RemoteHub.Server.Live;
@@ -57,6 +58,8 @@ builder.Services.AddGpioPanel();
 builder.Services.AddHostedService<DeviceBroadcaster>();
 builder.Services.AddHostedService<SceneBroadcaster>();
 builder.Services.AddHostedService<RemoteBroadcaster>();
+// MQTT für FHEM und Home Assistant; ausgeschaltet, bis es unter System eingerichtet ist
+builder.Services.AddRemoteHubMqtt();
 // Aktualisieren aus der Oberfläche: sucht nur auf Knopfdruck bei GitHub, installiert über remotehub-update.path
 builder.Services.AddOptions<UpdateOptions>().Bind(builder.Configuration.GetSection(UpdateOptions.Section));
 builder.Services.AddHttpClient(UpdateService.HttpClientName, client =>
@@ -83,6 +86,7 @@ app.MapRemotesApi();
 app.MapIrApi();
 app.MapConfigApi();
 app.MapUpdateApi();
+app.MapMqttApi();
 app.MapHub<LiveHub>(LiveHubMethods.Path);
 
 // Unbekannte API-Pfade sind 404, nicht die Startseite der Oberfläche

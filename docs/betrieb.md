@@ -233,6 +233,58 @@ Andere Pins oder abschalten über die `appsettings.json` im Datenverzeichnis:
 
 Pins als `PG6` (Allwinner), als Leitungsname aus `gpioinfo` oder als `gpiochip0:198`. Änderungen wirken nach einem Neustart des Dienstes.
 
+## MQTT (FHEM, Home Assistant)
+
+Der Hub ist MQTT-Client (MQTT 3.1.1) und meldet Zustände, aktive Szene und Ereignisse von Tasten an einen Broker, z. B. FHEMs `MQTT2_SERVER` oder Mosquitto. Befehle nimmt er dort an. Einrichten unter **System → MQTT**: Broker, Port (meist 1883), optional Benutzer und Passwort, Präfix (Standard `remotehub`, zugleich Client-ID). Der Zustand der Verbindung steht dort mit Fehlermeldung; ohne Verbindung versucht der Hub es nach 1, 2, 5, 10 und dann alle 30 s erneut.
+
+### FHEM
+
+1. In FHEM einen `MQTT2_SERVER` anlegen, falls es noch keinen gibt: `define mqtt2s MQTT2_SERVER 1883 global`. Ohne `global` nimmt er nur Verbindungen vom FHEM-Rechner selbst an.
+2. Unter **System → MQTT** den FHEM-Rechner als Broker eintragen, einschalten, speichern. Beim ersten Verbinden legt FHEM per Autocreate ein Gerät `MQTT2_remotehub` an.
+3. **FHEM-Befehle anzeigen**, **Kopieren**. In FHEMWEB ein beliebiges Gerät öffnen (z. B. `mqtt2s`), unten **Raw definition**, den Inhalt des Fensters durch den kopierten Text ersetzen und **Execute commands** drücken.
+4. `save` (oder **Save config**), sonst sind die Geräte nach einem Neustart von FHEM weg.
+
+Die Reihenfolge ist wichtig: Ein `MQTT2_DEVICE` bekommt seinen Server (`IODev`) nur beim Anlegen. Gab es da noch keinen `MQTT2_SERVER`, kommen zwar Lesewerte an, aber `set`-Befehle verpuffen ohne Fehlermeldung (in `list` fehlt unter Internals `IODev`). Nachholen mit `attr room=RemoteHub IODev mqtt2s` und `save`.
+
+Das ersetzt `MQTT2_remotehub` durch ein Gerät für den Hub (Lesewerte `status`, `scene`, `running`, `error`, je Fernbedienung `event_<name>`; `set … scene <name>|off`, `set … allOff`) und legt pro Gerät ein `RemoteHub_<name>` an (Lesewerte `power`, `input`, `inputname`, `volume`, `muted`, `connection`; `set … on|off|input|volume|mute|command`). Alles im Raum `RemoteHub`. Die Befehle verwenden `defmod` und lassen sich nach Änderungen an Geräten, Szenen oder Ereignissen erneut ausführen. Das Gerät des Hubs hat `autocreate 0`, damit FHEM für weitere Topics (z. B. die Discovery für Home Assistant) keine eigenen Geräte anlegt.
+
+In Auswahllisten von FHEM stehen Leerzeichen, Komma und Doppelpunkt als `_` (z. B. Szene `Musik_hören`); der Hub nimmt beide Schreibweisen an. Nach einem Neustart von FHEM verbindet sich der Hub neu und schickt alle Zustände noch einmal.
+
+### Home Assistant
+
+Häkchen **Home Assistant** setzen (Discovery-Präfix meist `homeassistant`). Der Hub erscheint als Gerät mit **Szene** (Auswahl, „Aus“ = alles aus), **Alles aus**, **Szene läuft** und einem Ereignis pro Fernbedienung mit Ereignissen. Jedes Gerät des Hubs wird ein eigenes Gerät mit Ein/Aus, Lautstärke, Stumm, Eingang und Verbindung, soweit es das kann. Startet Home Assistant neu (`online` auf `homeassistant/status`), schickt der Hub die Discovery erneut. Gelöschte Geräte verschwinden auch aus Home Assistant.
+
+### Topics
+
+Unter dem Präfix (hier `remotehub`); Zustände retained, Befehle unter `…/set/…`:
+
+| Topic | Inhalt |
+|---|---|
+| `remotehub/status` | `online`/`offline` (Last Will) |
+| `remotehub/version` | Version des Hubs |
+| `remotehub/scene` | aktive Szene (Name) oder `off` |
+| `remotehub/scene/running` | `on`, solange ein Ablauf läuft |
+| `remotehub/scene/set` | ← Name, Kennung oder `off` |
+| `remotehub/error` | Fehler beim Ausführen eines Befehls (ohne retain) |
+| `remotehub/device/<id>/name` | Name des Geräts |
+| `remotehub/device/<id>/power` | `on`/`off`/`unknown` |
+| `remotehub/device/<id>/input`, `…/inputname` | Kennung und Name des Eingangs |
+| `remotehub/device/<id>/volume`, `…/muted` | Lautstärke (Punkt als Dezimalzeichen), `on`/`off` |
+| `remotehub/device/<id>/connection` | `connected`, `connecting`, `disconnected`, `none` (IR) |
+| `remotehub/device/<id>/pairing` | `needed`/`ok` bei Geräten mit Koppeln |
+| `remotehub/device/<id>/set/power` | ← `on`, `off`, `toggle` |
+| `remotehub/device/<id>/set/input` | ← Kennung oder Name des Eingangs |
+| `remotehub/device/<id>/set/volume` | ← Zahl, `up`, `down` |
+| `remotehub/device/<id>/set/muted` | ← `on`, `off`, `toggle` |
+| `remotehub/device/<id>/set/command` | ← Befehl (Kennung oder Beschriftung, z. B. `VolumeUp`, `Key_e`) |
+| `remotehub/remote/<id>/event` | Ereignis einer Taste (ohne retain) |
+
+Ausprobieren mit Mosquitto: `mosquitto_sub -h fhem -t 'remotehub/#' -v` und `mosquitto_pub -h fhem -t remotehub/device/1/set/power -m on`.
+
+### Tasten an FHEM oder Home Assistant
+
+Unter **Fernbedienungen → Tasten belegen** eine Taste anlernen und die Wirkung **Ereignis an FHEM/HA** mit einem Namen wählen (Buchstaben, Ziffern, `_`, `-`; z. B. `licht`, für den langen Druck z. B. `licht_lang`). Ein Druck schickt den Namen nach `remotehub/remote/<id>/event`. In FHEM ist das der Lesewert `event_<fernbedienung>` am Gerät des Hubs, z. B. für ein `notify`; in Home Assistant ein Ereignis für Automationen. Ohne MQTT-Verbindung meldet die Taste in der Oberfläche einen Fehler.
+
 ## Fehlersuche: ausführliches Log
 
 Normalerweise protokolliert der Hub nur Verbindungen und Fehler, keine einzelnen Befehle. Für die Fehlersuche lässt sich das Debug-Log der Treiber einschalten. Dann stehen z. B. jede gesendete Taste und jede Meldung eines Geräts im Journal.
@@ -254,8 +306,8 @@ Eine Umgebungsvariable geht hier nicht: Der Name müsste einen Punkt enthalten (
 
 Unter **System** in der Oberfläche:
 
-- **Einstellungen sichern** lädt eine JSON-Datei herunter: Geräte samt angelernter IR-Codes, Szenen mit Tastenbelegung, Fernbedienungen mit eigener Belegung. Mit dem Häkchen **Mit Schlüsseln** kommen die Kopplungen von LG (client-key) und Shield (Zertifikat) mit; dann die Datei sicher aufbewahren.
-- **Einstellungen laden** ersetzt alle Geräte, Szenen und Fernbedienungen durch die aus der Datei. Vorher sichert der Hub die Datenbank nach `backups/`. Eine laufende Szene wird abgebrochen, danach ist keine aktiv. Fehlen in der Datei Schlüssel, bleiben die Kopplungen gleichnamiger Geräte erhalten.
+- **Einstellungen sichern** lädt eine JSON-Datei herunter: Geräte samt angelernter IR-Codes, Szenen mit Tastenbelegung, Fernbedienungen mit eigener Belegung, MQTT-Einstellungen. Mit dem Häkchen **Mit Schlüsseln** kommen die Kopplungen von LG (client-key) und Shield (Zertifikat) und das MQTT-Passwort mit; dann die Datei sicher aufbewahren.
+- **Einstellungen laden** ersetzt alle Geräte, Szenen, Fernbedienungen und die MQTT-Einstellungen durch die aus der Datei. Vorher sichert der Hub die Datenbank nach `backups/`. Eine laufende Szene wird abgebrochen, danach ist keine aktiv. Fehlen in der Datei Schlüssel, bleiben die Kopplungen gleichnamiger Geräte und das MQTT-Passwort erhalten. Die Kennung des Hubs für Home Assistant kommt mit, damit die Entitäten auf einem neuen Pi dieselben bleiben.
 - Nicht enthalten: die Kopplung der Bluetooth-Tastatur (liegt in BlueZ unter `/var/lib/bluetooth`). Auf einem neu aufgesetzten Pi einmal neu koppeln.
 
 Über die API: `curl -OJ 'http://nanopiair/api/config/export?secrets=true'` und `curl -X POST -H 'Content-Type: application/json' --data-binary @datei.json http://nanopiair/api/config/import`.

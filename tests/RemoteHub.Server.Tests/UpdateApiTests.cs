@@ -91,22 +91,22 @@ public sealed class UpdateApiTests : IAsyncLifetime
     [Fact]
     public async Task Suchen_herunterladen_und_installieren()
     {
-        _github.Publish("0.2.0", TestPackages.Build(_key, "0.2.0"), notes: "Neu: Einstellungen sichern");
+        _github.Publish("90.2.0", TestPackages.Build(_key, "90.2.0"), notes: "Neu: Einstellungen sichern");
 
         var found = await PostAsync("/api/update/check");
         Assert.True(found.UpdateAvailable);
-        Assert.Equal(("0.2.0", "Neu: Einstellungen sichern"), (found.Latest!.Version, found.Latest.Notes));
+        Assert.Equal(("90.2.0", "Neu: Einstellungen sichern"), (found.Latest!.Version, found.Latest.Notes));
         Assert.Null(found.CannotInstall);
 
         Assert.Equal(UpdatePhase.Downloading, (await PostAsync("/api/update/download")).Phase);
         var ready = await WaitWhileAsync(UpdatePhase.Downloading, UpdatePhase.Verifying);
         Assert.Null(ready.Error);
-        Assert.Equal((UpdatePhase.Ready, "0.2.0"), (ready.Phase, ready.ReadyVersion));
+        Assert.Equal((UpdatePhase.Ready, "90.2.0"), (ready.Phase, ready.ReadyVersion));
         Assert.True(File.Exists(Path.Combine(_factory.DataPath, "updates", "update.tar")));
 
         var installing = await PostAsync("/api/update/install");
         Assert.Equal(UpdatePhase.Installing, installing.Phase);
-        Assert.Equal("0.2.0", await File.ReadAllTextAsync(RequestFile, Ct));
+        Assert.Equal("90.2.0", await File.ReadAllTextAsync(RequestFile, Ct));
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class UpdateApiTests : IAsyncLifetime
     public async Task Manipuliertes_Paket_beim_Download_wird_verworfen()
     {
         using var other = TestPackages.NewKey();
-        _github.Publish("0.2.0", TestPackages.Build(other, "0.2.0"));
+        _github.Publish("90.2.0", TestPackages.Build(other, "90.2.0"));
         await PostAsync("/api/update/check");
 
         await PostAsync("/api/update/download");
@@ -148,10 +148,10 @@ public sealed class UpdateApiTests : IAsyncLifetime
     [Fact]
     public async Task Paket_hochladen_und_verwerfen()
     {
-        using var response = await UploadAsync(TestPackages.Build(_key, "0.3.0"));
+        using var response = await UploadAsync(TestPackages.Build(_key, "90.3.0"));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var ready = (await response.Content.ReadFromJsonAsync<UpdateStatus>(Ct))!;
-        Assert.Equal((UpdatePhase.Ready, "0.3.0"), (ready.Phase, ready.ReadyVersion));
+        Assert.Equal((UpdatePhase.Ready, "90.3.0"), (ready.Phase, ready.ReadyVersion));
 
         using var discard = await _client.DeleteAsync("/api/update/package", Ct);
         var status = (await discard.Content.ReadFromJsonAsync<UpdateStatus>(Ct))!;
@@ -176,11 +176,11 @@ public sealed class UpdateApiTests : IAsyncLifetime
     public async Task Ergebnis_des_Update_Skripts_wird_angezeigt()
     {
         await File.WriteAllTextAsync(ResultFile,
-            """{"status":"rolled-back","version":"0.2.0","message":"Version 0.2.0 ist nicht gestartet","time":"2026-12-29T10:00:00+01:00"}""", Ct);
+            """{"status":"rolled-back","version":"90.2.0","message":"Version 0.2.0 ist nicht gestartet","time":"2026-12-29T10:00:00+01:00"}""", Ct);
 
         var result = (await StatusAsync()).LastResult;
 
-        Assert.Equal((UpdateResult.RolledBack, "0.2.0"), (result!.Status, result.Version));
+        Assert.Equal((UpdateResult.RolledBack, "90.2.0"), (result!.Status, result.Version));
     }
 
     /// <summary>Antwortet wie die GitHub-API (<c>releases/latest</c>) und liefert das Paket aus.</summary>

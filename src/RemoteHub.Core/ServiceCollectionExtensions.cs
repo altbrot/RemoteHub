@@ -39,8 +39,13 @@ public static class ServiceCollectionExtensions
         // Einstellungen sichern und laden
         services.AddSingleton<Config.ConfigBackupService>();
 
+        // MQTT: nur die Einstellungen; die Verbindung kommt aus RemoteHub.Mqtt
+        services.AddSingleton<Mqtt.MqttSettingsService>();
+
         // Physische Fernbedienungen; die Quellen (evdev, simuliert) registrieren sich als IInputSource
         services.AddOptions<RemoteOptions>().Bind(configuration.GetSection(RemoteOptions.Section));
+        // Ereignisse von Tasten gehen über MQTT (RemoteHub.Mqtt ersetzt das), sonst scheitern sie mit einer Meldung
+        services.TryAddSingleton<IRemoteEventPublisher, NoRemoteEventPublisher>();
         services.AddSingleton<ButtonDispatcher>();
         services.AddSingleton<RemoteService>();
         services.AddHostedService(sp => sp.GetRequiredService<RemoteService>());

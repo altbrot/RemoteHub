@@ -15,7 +15,10 @@ public static class AppVersion
 
     /// <summary>Zum Anzeigen: Commit auf 7 Zeichen gekürzt, z. B. „0.2.0+b496e19“.</summary>
     public static string Display { get; } =
-        Informational.Split('+') is [var number, { Length: > 7 } commit] ? $"{number}+{commit[..7]}" : Informational;
+        Informational.Split('+') is [var number, { Length: > 7 } commit]
+            // Eigene Builds tragen den Commit schon in der Version (0.2.0-b496e19)
+            ? number.Contains(commit[..7], StringComparison.Ordinal) ? number : $"{number}+{commit[..7]}"
+            : Informational;
 
     /// <summary>Nur Ziffern, Buchstaben und <c>.-+</c>; landet als Verzeichnisname auf dem Pi.</summary>
     public static bool IsValid(string? version) =>

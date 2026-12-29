@@ -30,6 +30,7 @@ public sealed class ButtonDispatcher(
     SceneRunner runner,
     SceneService scenes,
     DeviceManager devices,
+    IRemoteEventPublisher events,
     IOptions<RemoteOptions> options,
     ILogger<ButtonDispatcher> logger)
 {
@@ -268,6 +269,10 @@ public sealed class ButtonDispatcher(
                     label = KeyboardKeys.Describe(item.Button, item.Modifiers);
                     var keyboard = await remote.PressKeyboardAsync(item.Button, item.Modifiers, ct);
                     return new Result(label, keyboard, null);
+                case RemoteActionKind.Event:
+                    label = action.Label;
+                    events.Publish(new RemoteEvent(item.RemoteId, item.RemoteName, action.Event!));
+                    return new Result(label, "MQTT", null);
                 default:
                     return new Result(null, null, $"Wirkung {action.Kind} unbekannt");
             }

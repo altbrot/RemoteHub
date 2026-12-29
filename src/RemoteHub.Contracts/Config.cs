@@ -2,8 +2,8 @@ namespace RemoteHub.Contracts;
 
 /// <summary>
 /// Gesicherte Einstellungen des Hubs („Einstellungen sichern“): Geräte samt angelernter IR-Codes, Szenen mit
-/// Tastenbelegung und Fernbedienungen mit eigener Belegung. Nicht enthalten: die aktive Szene, Kopplungen der
-/// Bluetooth-Tastatur (liegen in BlueZ) und Schlüssel, sofern beim Sichern nicht ausdrücklich gewählt.
+/// Tastenbelegung, Fernbedienungen mit eigener Belegung und MQTT. Nicht enthalten: die aktive Szene, Kopplungen der
+/// Bluetooth-Tastatur (liegen in BlueZ), Schlüssel und das MQTT-Passwort, sofern beim Sichern nicht gewählt.
 /// Die Kennungen (<see cref="ConfigBackupDevice.Id"/>, <see cref="ConfigBackupScene.Id"/>) bleiben beim Laden
 /// erhalten, weil Szenen und Fernbedienungen über sie auf Geräte und Szenen verweisen.
 /// </summary>
@@ -15,7 +15,8 @@ public sealed record ConfigBackup(
     bool IncludesSecrets,
     IReadOnlyList<ConfigBackupDevice> Devices,
     IReadOnlyList<ConfigBackupScene> Scenes,
-    IReadOnlyList<ConfigBackupRemote> Remotes)
+    IReadOnlyList<ConfigBackupRemote> Remotes,
+    ConfigBackupMqtt? Mqtt = null)
 {
     /// <summary>Kennzeichen der Datei, damit eine falsche Datei sofort auffällt.</summary>
     public const string FormatName = "remotehub-einstellungen";
@@ -46,6 +47,11 @@ public sealed record ConfigBackupRemote(
     string Name,
     bool Enabled,
     IReadOnlyList<RemoteButtonMapping> Buttons);
+
+/// <summary>MQTT-Einstellungen. Fehlt der Abschnitt (ältere Datei), bleiben die bisherigen beim Laden erhalten.</summary>
+/// <param name="Password">Nur mit Schlüsseln gesichert; fehlt es, bleibt das bisherige.</param>
+/// <param name="HubId">Kennung des Hubs in Home Assistant; bleibt beim Laden erhalten, damit die Entitäten dieselben bleiben.</param>
+public sealed record ConfigBackupMqtt(MqttSettings Settings, string? Password, string? HubId);
 
 /// <summary>Ergebnis von „Einstellungen laden“.</summary>
 /// <param name="KeptSecrets">Geräte, deren Schlüssel fehlten und vom gleichnamigen bisherigen Gerät übernommen wurden.</param>

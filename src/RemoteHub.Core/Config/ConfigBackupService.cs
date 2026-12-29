@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using RemoteHub.Contracts;
 using RemoteHub.Core.Data;
 using RemoteHub.Core.Devices;
+using RemoteHub.Core.Mqtt;
 using RemoteHub.Core.Remotes;
 using RemoteHub.Core.Scenes;
 
@@ -25,6 +26,7 @@ public sealed class ConfigBackupService(
     SceneRunner runner,
     SceneService scenes,
     RemoteService remotes,
+    MqttSettingsService mqtt,
     ILogger<ConfigBackupService> logger)
 {
     internal const int MaxDevices = 200;
@@ -50,6 +52,7 @@ public sealed class ConfigBackupService(
         var deviceEntities = await db.Devices.AsNoTracking().OrderBy(d => d.Id).ToListAsync(ct);
         var sceneEntities = await db.Scenes.AsNoTracking().OrderBy(s => s.Id).ToListAsync(ct);
         var remoteEntities = await db.Remotes.AsNoTracking().OrderBy(r => r.Id).ToListAsync(ct);
+        var (mqttStored, hubId) = await mqtt.ExportAsync(ct);
 
         return new ConfigBackup(
             ConfigBackup.FormatName,
@@ -64,7 +67,8 @@ public sealed class ConfigBackupService(
                 includeSecrets ? d.Settings : d.Settings.Where(kv => !SecretKeys(d.DriverType).Contains(kv.Key)).ToDictionary(),
                 d.SortOrder)).ToList(),
             sceneEntities.Select(s => new ConfigBackupScene(s.Id, s.Name, s.Icon, s.Devices, s.Steps, s.Keys, s.SortOrder)).ToList(),
-            remoteEntities.Select(r => new ConfigBackupRemote(r.Identity, r.Name, r.Enabled, r.Buttons)).ToList());
+            remoteEntities.Select(r => new ConfigBackupRemote(r.Identity, r.Name, r.Enabled, r.Buttons)).ToList(),
+            new ConfigBackupMqtt(mqttStored.Settings, includeSecrets ? mqttStored.Password : null, hubId));
     }
 
     /// <summary>
@@ -115,6 +119,7 @@ public sealed class ConfigBackupService(
     public async Task<ConfigRestoreResult> RestoreAsync(ConfigBackup backup, CancellationToken ct)
     {
         var (newDevices, newScenes, newRemotes) = Validate(backup);
+        var newMqtt = ValidateMqtt(backup.Mqtt);
 
         await _restoreGate.WaitAsync(ct);
         try
@@ -124,6 +129,12 @@ public sealed class ConfigBackupService(
             await using var db = await dbFactory.CreateDbContextAsync(ct);
             var backupFile = await DatabaseInitializer.BackupAsync(db, options.Value, "vor-laden", ct);
             var kept = KeepSecrets(newDevices, await db.Devices.AsNoTracking().ToListAsync(ct));
+            if (newMqtt is { Stored.Password: null } withoutPassword)
+            {
+                // Fehlt das Passwort (Sicherung ohne Schlüssel), bleibt das bisherige
+                var current = await MqttSettingsService.LoadAsync(db, ct);
+                newMqtt = withoutPassword with { Stored = withoutPassword.Stored with { Password = current.Password } };
+            }
 
             // Ab hier ohne Abbruch: Die Datenbank wird in einem Schritt ersetzt, danach müssen alle Dienste neu laden
             await using (var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None))
@@ -134,6 +145,10 @@ public sealed class ConfigBackupService(
                 db.Devices.AddRange(newDevices);
                 db.Scenes.AddRange(newScenes);
                 db.Remotes.AddRange(newRemotes);
+                if (newMqtt is not null)
+                {
+                    await MqttSettingsService.WriteRestoredAsync(db, newMqtt.Stored, newMqtt.HubId, CancellationToken.None);
+                }
                 await db.SaveChangesAsync(CancellationToken.None);
                 await transaction.CommitAsync(CancellationToken.None);
             }
@@ -141,6 +156,10 @@ public sealed class ConfigBackupService(
             await devices.ReloadAsync(CancellationToken.None);
             await remotes.ReloadAsync(CancellationToken.None);
             scenes.OnRestored();
+            if (newMqtt is not null)
+            {
+                mqtt.OnRestored();
+            }
 
             logger.LogInformation(
                 "Einstellungen geladen (Sicherung vom {Created:g}, Version {Version}): {Devices} Gerät(e), {Scenes} Szene(n), {Remotes} Fernbedienung(en); vorher gesichert in {File}",
@@ -151,6 +170,29 @@ public sealed class ConfigBackupService(
         {
             _restoreGate.Release();
         }
+    }
+
+    private sealed record RestoredMqtt(StoredMqtt Stored, string? HubId);
+
+    /// <summary>MQTT aus der Sicherung prüfen. Fehlt der Abschnitt (ältere Datei), bleiben die bisherigen Einstellungen.</summary>
+    private static RestoredMqtt? ValidateMqtt(ConfigBackupMqtt? backup)
+    {
+        if (backup is null)
+        {
+            return null;
+        }
+        MqttSettings settings;
+        try
+        {
+            settings = MqttSettingsService.Validate(backup.Settings, backup.Password);
+        }
+        catch (ValidationException ex)
+        {
+            throw new ValidationException(FileField, $"MQTT: {ex.Message}");
+        }
+        // Eine ungültige Kennung ignorieren, dann bleibt die bisherige
+        var hubId = MqttSettingsService.IsValidHubId(backup.HubId) ? backup.HubId : null;
+        return new RestoredMqtt(new StoredMqtt(settings, string.IsNullOrEmpty(backup.Password) ? null : backup.Password), hubId);
     }
 
     private HashSet<string> SecretKeys(string driverType) =>

@@ -96,7 +96,7 @@ tests/
 - Ein Dongle meldet sich oft als mehrere evdev-Geräte (Tastatur, Medientasten, Maus). Diese werden zu einer logischen Fernbedienung gruppiert.
 - **Anlernen in der Oberfläche:** Taste drücken, der Code erscheint live (SignalR), dann wird eine Aktion zugeordnet.
 - **Mapping:** pro Szene, mit globalen Standardbelegungen. Unterschieden werden kurzer Druck, langer Druck und Wiederholung.
-- **Aktionen:** Gerätebefehl, Szene starten/stoppen oder nur ein Ereignis an MQTT melden.
+- **Aktionen:** Gerätebefehl, Szene starten/stoppen oder nur ein Ereignis an MQTT melden (Wirkung „Ereignis“, seit Schritt 3a).
 - Bluetooth-Pairing aus der Oberfläche über die D-Bus-API von BlueZ (Bibliothek `Tmds.DBus`): suchen, koppeln, vertrauen, verbinden.
 
 ### API, Anmeldung und MQTT
@@ -108,22 +108,15 @@ tests/
   - Rechte: lesen, steuern, admin. Keys sind widerrufbar.
   - Übergabe im Header `X-Api-Key`.
 - **OpenAPI-Beschreibung** mit Testoberfläche.
-- **MQTT:** Der Hub ist Client am Broker (z. B. Mosquitto). HA Discovery legt Szenen, aktive Szene und Gerätezustände in HA automatisch an. FHEM bindet über `MQTT2_DEVICE` oder per REST über HTTPMOD an.
-- **Topic-Vorschlag:**
-
-  ```
-  remotehub/status                 online/offline (Last Will)
-  remotehub/scene/active           aktive Szene (retained)
-  remotehub/scene/set              Szene starten oder "off"
-  remotehub/device/<id>/state      Zustand als JSON (retained)
-  remotehub/device/<id>/command    Befehl senden
-  remotehub/remote/<id>/key        Tastendruck-Ereignis
-  ```
+- **MQTT** (umgesetzt in Schritt 3a, Topics und Einrichtung in `docs/betrieb.md`): Der Hub ist Client am Broker (FHEMs `MQTT2_SERVER` oder Mosquitto), MQTT 3.1.1, weil `MQTT2_SERVER` kein MQTT 5 kann. Zustände retained und einzeln pro Wert (`remotehub/device/<id>/power` …), damit jedes Topic in FHEM ein Lesewert wird; Befehle unter `…/set/…`; Geräte mit Kennung im Topic, damit Umbenennen nichts zerstört. Last Will auf `remotehub/status`.
+- **FHEM:** Der Hub erzeugt die FHEM-Befehle (`defmod`, `readingList`, `setList`) für „Raw definition“ in FHEMWEB. Das Gerät des Hubs trägt die Client-ID als CID und `autocreate 0`, sonst legt FHEMs Autocreate für jedes nicht angenommene Topic (Discovery, neue Geräte) eigene Geräte an.
+- **Home Assistant:** Discovery pro Gerät (`<discovery>/device/<id>/config` mit `components`), der Hub als eigenes Gerät mit Szenenauswahl, „Alles aus“ und Ereignissen der Fernbedienungen. Erneut gesendet, wenn Home Assistant `online` meldet; gelöschte Geräte werden mit leerer retained Nachricht entfernt.
+- **Ereignisse von Tasten:** Wirkung „Ereignis“ in der Tastenbelegung, z. B. eine freie Taste schaltet über FHEM das Licht.
 
 ### Datenhaltung und Export
 
 - **Konfiguration:** SQLite in `/var/lib/remotehub`.
-- **Export** (umgesetzt, `Config/ConfigBackupService`): JSON-Datei mit Format-Kennzeichen und Schema-Version, Geräte samt versteckter Einstellungen (IR-Codes), Szenen, Fernbedienungen. Schlüssel (Kopplungen) nur auf Wunsch. Kein ZIP: Es gibt nur eine Datei, und JSON bleibt lesbar.
+- **Export** (umgesetzt, `Config/ConfigBackupService`): JSON-Datei mit Format-Kennzeichen und Schema-Version, Geräte samt versteckter Einstellungen (IR-Codes), Szenen, Fernbedienungen, MQTT-Einstellungen mit der Kennung des Hubs für Home Assistant. Schlüssel (Kopplungen, MQTT-Passwort) nur auf Wunsch. Kein ZIP: Es gibt nur eine Datei, und JSON bleibt lesbar.
 - **Import:** ersetzt alles (kein Zusammenführen), Kennungen bleiben erhalten, weil Szenen und Fernbedienungen auf sie verweisen. Fehlen Schlüssel, bleiben die des gleichnamigen bisherigen Geräts. Ältere Schemas werden beim Lesen umgesetzt, neuere abgelehnt.
 - **Backups:** automatisch vor jeder Migration, vor jedem Import (`backups/`, die letzten 20) und vor jedem Update (`/var/lib/remotehub-update/db`, für das Zurückrollen).
 - **Gerätedatenbank:** gehört nicht zum Export. Exportiert werden nur die tatsächlich verwendeten Codes.
@@ -254,10 +247,10 @@ Vorgezogen vor Phase 3 (Planänderung oben). Trägerplatine für den NanoPi NEO 
 
 ### Phase 3 – Anbindung (M)
 
-Zurückgestellt, siehe Planänderung oben. Vorschlag für die Reihenfolge: zuerst MQTT für FHEM (FHEMs `MQTT2_SERVER` als Broker, Autocreate als `MQTT2_DEVICE`, dazu HA Discovery), dann Mehrsprachigkeit (eigener Abschnitt unten), dann Anmeldung und API-Keys. Export und Import sind vorgezogen (29.12.).
+Begonnen am 29.12.2026. Reihenfolge: zuerst MQTT, dann Mehrsprachigkeit (eigener Abschnitt unten), dann Anmeldung und API-Keys. Export und Import sind vorgezogen (29.12.).
 
+- **3a MQTT** (fertig, an FHEM mit `MQTT2_SERVER` getestet: Lesewerte und Befehle; Home Assistant nur mit eingebettetem Broker geprüft, Release v0.2.0): Zustände, Szenen und Befehle über MQTT, Discovery für Home Assistant, FHEM-Befehle zum Kopieren, Wirkung „Ereignis“ für Tasten. Einstellungen unter System, auch in „Einstellungen sichern“.
 - Admin-Login, API-Keys mit Rechten, OpenAPI
-- MQTT mit HA Discovery und Last Will
 - Live-Zustand in der Oberfläche (SignalR, fertig seit Phase 1)
 - Export, Import, automatische Backups (vorgezogen, fertig)
 

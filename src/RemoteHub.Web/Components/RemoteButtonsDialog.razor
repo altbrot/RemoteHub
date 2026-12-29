@@ -96,10 +96,12 @@
         public int? DeviceId { get; set; }
         public string? Command { get; set; }
         public int? SceneId { get; set; }
+        public string? Event { get; set; }
 
         public static ActionEdit From(RemoteAction? action) => action is null ? new() : new()
         {
             Kind = action.Kind, Key = action.Key, Extra = action.Extra, DeviceId = action.DeviceId, Command = action.Command, SceneId = action.SceneId,
+            Event = action.Event,
         };
 
         public RemoteAction ToAction() => Kind switch
@@ -108,6 +110,7 @@
             RemoteActionKind.Extra => new(Kind, Extra: Extra),
             RemoteActionKind.Command => new(Kind, DeviceId: DeviceId, Command: Command),
             RemoteActionKind.Scene => new(Kind, SceneId: SceneId),
+            RemoteActionKind.Event => new(Kind, Event: Event),
             _ => new(Kind),
         };
     }
@@ -244,6 +247,13 @@
                                 <MudSelectItem T="int?" Value="scene.Id">@scene.Name</MudSelectItem>
                             }
                         </MudSelect>
+                    </div>
+                    break;
+                case RemoteActionKind.Event:
+                    <div class="remote-action-field wide">
+                        <MudTextField T="string" Label="Name des Ereignisses" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                      Value="edit.Event" ValueChanged="v => edit.Event = v" MaxLength="40"
+                                      HelperText="per MQTT unter remote/&lt;nr&gt;/event, z. B. licht" />
                     </div>
                     break;
             }

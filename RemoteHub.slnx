@@ -12,6 +12,7 @@
     <Project Path="src/RemoteHub.Gpio/RemoteHub.Gpio.csproj" />
     <Project Path="src/RemoteHub.Input/RemoteHub.Input.csproj" />
     <Project Path="src/RemoteHub.Ir/RemoteHub.Ir.csproj" />
+    <Project Path="src/RemoteHub.Mqtt/RemoteHub.Mqtt.csproj" />
     <Project Path="src/RemoteHub.Server/RemoteHub.Server.csproj" />
     <Project Path="src/RemoteHub.Web/RemoteHub.Web.csproj" />
   </Folder>

@@ -10,13 +10,15 @@
 
 <UpdatePanel />
 
+<MqttPanel />
+
 <MudPaper Class="pa-4 mb-4" Elevation="1">
     <MudText Typo="Typo.h6">Einstellungen sichern</MudText>
     <MudText Typo="Typo.body2" Class="mb-2">
-        Lädt Geräte (samt angelernter IR-Codes), Szenen und Fernbedienungen als Datei herunter.
+        Lädt Geräte (samt angelernter IR-Codes), Szenen, Fernbedienungen und MQTT-Einstellungen als Datei herunter.
         Die Kopplung der Bluetooth-Tastatur ist nicht enthalten, sie muss auf einem neuen Hub einmal neu gekoppelt werden.
     </MudText>
-    <MudCheckBox T="bool" @bind-Value="_withSecrets" Color="Color.Primary" Label="Mit Schlüsseln (Kopplungen von LG und Shield)" />
+    <MudCheckBox T="bool" @bind-Value="_withSecrets" Color="Color.Primary" Label="Mit Schlüsseln (Kopplungen von LG und Shield, MQTT-Passwort)" />
     @if (_withSecrets)
     {
         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
@@ -32,8 +34,8 @@
 <MudPaper Class="pa-4 mb-4" Elevation="1">
     <MudText Typo="Typo.h6">Einstellungen laden</MudText>
     <MudText Typo="Typo.body2" Class="mb-2">
-        Ersetzt alle Geräte, Szenen und Fernbedienungen durch die aus der Datei. Der bisherige Stand wird vorher
-        automatisch gesichert. Fehlen in der Datei Schlüssel, bleiben die Kopplungen gleichnamiger Geräte erhalten.
+        Ersetzt alle Geräte, Szenen, Fernbedienungen und die MQTT-Einstellungen durch die aus der Datei. Der bisherige Stand wird vorher
+        automatisch gesichert. Fehlen in der Datei Schlüssel, bleiben die Kopplungen gleichnamiger Geräte und das MQTT-Passwort erhalten.
     </MudText>
     <InputFile id="config-file" OnChange="OnFileSelectedAsync" accept=".json,application/json" style="display:none" disabled="@_busy" />
     <MudButton HtmlTag="label" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Upload"

@@ -138,6 +138,22 @@ public sealed class HubApi(HttpClient http)
 
     public async Task<UpdateStatus> InstallUpdateAsync() => await ReadAsync<UpdateStatus>(await http.PostAsync("api/update/install", null));
 
+    public Task<MqttSettingsInfo> GetMqttAsync() => GetAsync<MqttSettingsInfo>("api/mqtt");
+
+    /// <summary>Passwort: null = unverändert, leer = entfernen. Der Hub verbindet sich danach neu.</summary>
+    public async Task<MqttSettingsInfo> SaveMqttAsync(MqttSettingsRequest request) =>
+        await ReadAsync<MqttSettingsInfo>(await http.PutAsJsonAsync("api/mqtt", request));
+
+    public Task<MqttStatus> GetMqttStatusAsync() => GetAsync<MqttStatus>("api/mqtt/status");
+
+    /// <summary>FHEM-Befehle für „Raw definition“.</summary>
+    public async Task<string> GetFhemConfigAsync()
+    {
+        using var response = await http.GetAsync("api/mqtt/fhem");
+        await EnsureSuccessAsync(response);
+        return await response.Content.ReadAsStringAsync();
+    }
+
     private async Task<T> GetAsync<T>(string uri) => await ReadAsync<T>(await http.GetAsync(uri));
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response)

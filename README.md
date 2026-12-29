@@ -14,10 +14,12 @@ Weboberfläche. Komplett lokal, ohne Cloud.
   Tastatur zum Durchreichen; dazu eine virtuelle Fernbedienung im Browser.
 - **Weboberfläche** (Blazor WebAssembly, als App installierbar) zum Einrichten von Geräten, Szenen und
   Fernbedienungen, Anlernen von IR-Codes, Sichern und Laden der Einstellungen und für Updates.
+- **MQTT** für FHEM und Home Assistant: Zustände, aktive Szene und Befehle, Discovery für Home Assistant, fertige
+  FHEM-Konfiguration zum Kopieren; freie Tasten der Fernbedienung melden Ereignisse (z. B. Licht über FHEM).
 
 Getestet mit LG OLED C1, Denon AVR-X2100W und Nvidia Shield TV (2017).
 
-Geplant: MQTT mit Home-Assistant-Discovery, REST-API mit API-Keys, Bluetooth-Fernbedienungen, Import aus einem
+Geplant: Oberfläche auf Englisch, Anmeldung und REST-API mit API-Keys, Bluetooth-Fernbedienungen, Import aus einem
 Harmony Hub. Bis dahin hat die API **keine Anmeldung** und ist im Heimnetz offen.
 
 ## Hardware

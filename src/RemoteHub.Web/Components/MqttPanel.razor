@@ -1,0 +1,289 @@
+@* MQTT für FHEM und Home Assistant: Einstellungen, Verbindungszustand und FHEM-Befehle zum Kopieren *@
+@implements IDisposable
+@inject HubApi Api
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
+        <MudText Typo="Typo.h6">MQTT (FHEM, Home Assistant)</MudText>
+        @if (_status is not null)
+        {
+            <MudChip T="string" Size="Size.Small" Color="@StatusColor(_status.State)" Variant="Variant.Outlined">@StatusText(_status.State)</MudChip>
+        }
+    </MudStack>
+    <MudText Typo="Typo.body2" Class="mb-2">
+        Der Hub meldet Zustände der Geräte, die aktive Szene und Ereignisse von Tasten an einen MQTT-Broker
+        (z. B. FHEMs MQTT2_SERVER oder Mosquitto) und nimmt dort Befehle an.
+    </MudText>
+
+    @if (_form is null)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+    else
+    {
+        @if (_status is { State: MqttConnectionState.Failed } failed)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">Keine Verbindung zu @failed.Broker: @failed.Error. Der Hub versucht es weiter.</MudAlert>
+        }
+        else if (_status is { State: MqttConnectionState.Connected } connected)
+        {
+            <MudAlert Severity="Severity.Success" Dense="true" Class="mb-2">Verbunden mit @connected.Broker@(connected.Since is { } since ? $" seit {since.ToLocalTime():HH:mm}" : "").</MudAlert>
+        }
+
+        <MudSwitch T="bool" @bind-Value="_form.Enabled" Color="Color.Primary" Label="MQTT einschalten" />
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="8">
+                <MudTextField T="string" @bind-Value="_form.Host" Label="Broker (Hostname oder IP-Adresse)"
+                              Error="@HasError("Settings.Host")" ErrorText="@ErrorFor("Settings.Host")" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudNumericField T="int" @bind-Value="_form.Port" Label="Port" Min="1" Max="65535" HideSpinButtons="true"
+                                 Error="@HasError("Settings.Port")" ErrorText="@ErrorFor("Settings.Port")" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField T="string" @bind-Value="_form.Username" Label="Benutzer (optional)"
+                              Error="@HasError("Settings.Username")" ErrorText="@ErrorFor("Settings.Username")" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField T="string" @bind-Value="_password" Label="Passwort" InputType="InputType.Password"
+                              Placeholder="@(_hasPassword ? "gespeichert, leer lassen für unverändert" : "")" Disabled="_removePassword"
+                              Error="@HasError("Password")" ErrorText="@ErrorFor("Password")" />
+                @if (_hasPassword)
+                {
+                    <MudCheckBox T="bool" @bind-Value="_removePassword" Dense="true" Label="Gespeichertes Passwort entfernen" />
+                }
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField T="string" @bind-Value="_form.Prefix" Label="Präfix der Topics"
+                              HelperText="@($"Auch Client-ID, z. B. {Preview}/device/3/power")"
+                              Error="@HasError("Settings.Prefix")" ErrorText="@ErrorFor("Settings.Prefix")" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudCheckBox T="bool" @bind-Value="_form.Tls" Color="Color.Primary" Label="TLS (verschlüsselt, meist Port 8883)" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudCheckBox T="bool" @bind-Value="_form.HomeAssistant" Color="Color.Primary" Label="Home Assistant: Geräte und Szenen per Discovery anlegen" />
+            </MudItem>
+            @if (_form.HomeAssistant)
+            {
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" @bind-Value="_form.DiscoveryPrefix" Label="Discovery-Präfix"
+                                  Error="@HasError("Settings.DiscoveryPrefix")" ErrorText="@ErrorFor("Settings.DiscoveryPrefix")" />
+                </MudItem>
+            }
+        </MudGrid>
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
+        }
+
+        <MudStack Row="true" Spacing="2" Class="mt-3" Wrap="Wrap.Wrap">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="_busy" OnClick="SaveAsync">
+                Speichern
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Code" Disabled="_busy" OnClick="ToggleFhemAsync">
+                @(_fhem is null ? "FHEM-Befehle anzeigen" : "FHEM-Befehle ausblenden")
+            </MudButton>
+        </MudStack>
+
+        @if (_fhem is not null)
+        {
+            <MudText Typo="Typo.body2" Class="mt-4 mb-2">
+                In FHEMWEB ein beliebiges Gerät öffnen (z. B. den MQTT2_SERVER), unten auf <b>Raw definition</b> klicken,
+                den Inhalt des Fensters durch diesen Text ersetzen und <b>Execute commands</b> drücken. Das legt im Raum
+                „RemoteHub“ ein Gerät für den Hub (Szenen, Ereignisse der Tasten) und eines pro Gerät an. Danach <code>save</code>.
+                Nach Änderungen an Geräten, Szenen oder Ereignissen neu kopieren und erneut ausführen.
+            </MudText>
+            <MudText Typo="Typo.body2" Class="mb-2">
+                Den MQTT2_SERVER vorher anlegen: Die Geräte merken sich ihren Server nur beim Anlegen. Sonst kommen Lesewerte an,
+                aber <code>set</code>-Befehle nicht. Nachholen mit <code>attr room=RemoteHub IODev &lt;server&gt;</code>.
+            </MudText>
+            <textarea id="fhem-config" readonly rows="14" spellcheck="false" class="fhem-config">@_fhem</textarea>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.ContentCopy" Class="mt-2" OnClick="CopyAsync">
+                Kopieren
+            </MudButton>
+        }
+    }
+</MudPaper>
+
+<style>
+    .fhem-config {
+        width: 100%;
+        font-family: monospace;
+        font-size: 0.8rem;
+        white-space: pre;
+        overflow: auto;
+        padding: 8px;
+        border: 1px solid var(--mud-palette-lines-default);
+        border-radius: 4px;
+        background: var(--mud-palette-background-gray);
+        color: var(--mud-palette-text-primary);
+    }
+</style>
+
+@code {
+    private sealed class Form
+    {
+        public bool Enabled { get; set; }
+        public string Host { get; set; } = "";
+        public int Port { get; set; } = MqttSettings.DefaultPort;
+        public bool Tls { get; set; }
+        public string? Username { get; set; }
+        public string Prefix { get; set; } = MqttSettings.DefaultPrefix;
+        public bool HomeAssistant { get; set; }
+        public string DiscoveryPrefix { get; set; } = MqttSettings.DefaultDiscoveryPrefix;
+
+        public static Form From(MqttSettings s) => new()
+        {
+            Enabled = s.Enabled, Host = s.Host, Port = s.Port, Tls = s.Tls, Username = s.Username,
+            Prefix = s.Prefix, HomeAssistant = s.HomeAssistant, DiscoveryPrefix = s.DiscoveryPrefix,
+        };
+
+        public MqttSettings ToSettings() => new(Enabled, Host, Port, Tls, Username, Prefix, HomeAssistant, DiscoveryPrefix);
+    }
+
+    private readonly CancellationTokenSource _disposed = new();
+    private Form? _form;
+    private string? _password;
+    private bool _hasPassword;
+    private bool _removePassword;
+    private MqttStatus? _status;
+    private bool _busy;
+    private string? _error;
+    private IReadOnlyDictionary<string, string> _fieldErrors = new Dictionary<string, string>();
+    private string? _fhem;
+
+    private string Preview => string.IsNullOrWhiteSpace(_form?.Prefix) ? MqttSettings.DefaultPrefix : _form.Prefix.Trim().Trim('/');
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var info = await Api.GetMqttAsync();
+            _form = Form.From(info.Settings);
+            _hasPassword = info.HasPassword;
+            _status = await Api.GetMqttStatusAsync();
+        }
+        catch (Exception ex)
+        {
+            _form = Form.From(MqttSettings.Default);
+            _error = ex.Message;
+        }
+        _ = PollAsync(_disposed.Token);
+    }
+
+    /// <summary>Verbindungszustand alle 2 s, solange die Seite offen ist.</summary>
+    private async Task PollAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                try
+                {
+                    var status = await Api.GetMqttStatusAsync();
+                    if (status != _status)
+                    {
+                        _status = status;
+                        await InvokeAsync(StateHasChanged);
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Hub kurz nicht erreichbar, z. B. beim Neustart
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _error = null;
+        _fieldErrors = new Dictionary<string, string>();
+        try
+        {
+            var password = _removePassword ? "" : string.IsNullOrEmpty(_password) ? null : _password;
+            var info = await Api.SaveMqttAsync(new MqttSettingsRequest(_form!.ToSettings(), password));
+            _form = Form.From(info.Settings);
+            _hasPassword = info.HasPassword;
+            _password = null;
+            _removePassword = false;
+            Snackbar.Add("MQTT-Einstellungen gespeichert", Severity.Success);
+            if (_fhem is not null)
+            {
+                _fhem = await Api.GetFhemConfigAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            _fieldErrors = ex.FieldErrors;
+            _error = ex.FieldErrors.Count > 0 ? null : ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ToggleFhemAsync()
+    {
+        if (_fhem is not null)
+        {
+            _fhem = null;
+            return;
+        }
+        try
+        {
+            _fhem = await Api.GetFhemConfigAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task CopyAsync()
+    {
+        var copied = await JS.InvokeAsync<bool>("remoteHub.copy", "fhem-config");
+        Snackbar.Add(copied ? "In die Zwischenablage kopiert" : "Kopieren ging nicht, bitte markieren und von Hand kopieren",
+            copied ? Severity.Success : Severity.Warning);
+    }
+
+    private bool HasError(string field) => _fieldErrors.ContainsKey(field);
+
+    private string? ErrorFor(string field) => _fieldErrors.GetValueOrDefault(field);
+
+    private static string StatusText(MqttConnectionState state) => state switch
+    {
+        MqttConnectionState.Connected => "Verbunden",
+        MqttConnectionState.Connecting => "Verbinde …",
+        MqttConnectionState.Failed => "Keine Verbindung",
+        _ => "Aus",
+    };
+
+    private static Color StatusColor(MqttConnectionState state) => state switch
+    {
+        MqttConnectionState.Connected => Color.Success,
+        MqttConnectionState.Connecting => Color.Info,
+        MqttConnectionState.Failed => Color.Error,
+        _ => Color.Default,
+    };
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _disposed.Dispose();
+    }
+}

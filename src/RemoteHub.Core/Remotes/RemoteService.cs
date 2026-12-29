@@ -25,6 +25,7 @@ public sealed partial class RemoteService : IHostedService
 {
     public const int MaxNameLength = 100;
     public const int MaxExtraLength = 30;
+    public const int MaxEventLength = 40;
     private const int MaxButtons = 300;
     private readonly IDbContextFactory<RemoteHubDb> _dbFactory;
     private readonly IReadOnlyList<IInputSource> _sources;
@@ -435,6 +436,10 @@ public sealed partial class RemoteService : IHostedService
     [GeneratedRegex("^SCAN_0x([0-9a-f]{1,8})$", RegexOptions.IgnoreCase)]
     private static partial Regex ScanButton();
 
+    // Wird Wert eines Lesewerts in FHEM und event_type in Home Assistant
+    [GeneratedRegex(@"^[\p{L}\p{N}_-]+$")]
+    private static partial Regex EventNamePattern();
+
     private RemoteAction? ValidateAction(RemoteAction? action, string button, string field, IReadOnlySet<int> sceneIds, Dictionary<string, string[]> errors)
     {
         switch (action?.Kind)
@@ -486,6 +491,14 @@ public sealed partial class RemoteService : IHostedService
                     return RemoteAction.Keyboard;
                 }
                 errors[field] = [$"{button} ist keine Taste einer Tastatur und lässt sich nicht durchreichen"];
+                return null;
+            case RemoteActionKind.Event:
+                var name = action.Event?.Trim() ?? "";
+                if (name.Length is > 0 and <= MaxEventLength && EventNamePattern().IsMatch(name))
+                {
+                    return new RemoteAction(RemoteActionKind.Event, Event: name);
+                }
+                errors[$"{field}.Event"] = [$"Name des Ereignisses mit 1 bis {MaxEventLength} Zeichen: Buchstaben, Ziffern, _ und -"];
                 return null;
             default:
                 errors[field] = [$"Unbekannte Wirkung {action.Kind}"];

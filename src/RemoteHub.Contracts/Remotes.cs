@@ -24,6 +24,8 @@ public enum RemoteActionKind
     AllOff,
     /// <summary>Die Taste unverändert an das Gerät, das die aktive Szene für die Tastatur vorsieht (<see cref="KeyboardKeys"/>).</summary>
     Keyboard,
+    /// <summary>Ereignis mit diesem Namen per MQTT melden (an FHEM oder Home Assistant), z. B. „licht“.</summary>
+    Event,
 }
 
 /// <summary>Was eine Taste der Fernbedienung auslöst.</summary>
@@ -32,13 +34,15 @@ public enum RemoteActionKind
 /// <param name="DeviceId">Bei <see cref="RemoteActionKind.Command"/>: Gerät.</param>
 /// <param name="Command">Bei <see cref="RemoteActionKind.Command"/>: Befehl des Geräts.</param>
 /// <param name="SceneId">Bei <see cref="RemoteActionKind.Scene"/>: Szene.</param>
+/// <param name="Event">Bei <see cref="RemoteActionKind.Event"/>: Name des Ereignisses.</param>
 public sealed record RemoteAction(
     RemoteActionKind Kind,
     string? Key = null,
     string? Extra = null,
     int? DeviceId = null,
     string? Command = null,
-    int? SceneId = null)
+    int? SceneId = null,
+    string? Event = null)
 {
     public static RemoteAction None { get; } = new(RemoteActionKind.None);
 
@@ -58,6 +62,7 @@ public sealed record RemoteAction(
         RemoteActionKind.Command => Command ?? "",
         RemoteActionKind.Scene => "Szene starten",
         RemoteActionKind.Keyboard => "Tastatur",
+        RemoteActionKind.Event => $"Ereignis „{Event}“",
         _ => RemoteKeys.Find(Key ?? "")?.Label ?? Key ?? "",
     };
 }

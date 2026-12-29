@@ -5,7 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <Version>0.0.1</Version>
+    <!-- Nächste geplante Version; eigene Builds ohne VERSION gelten als Vorabversion davon (docs/release.md) -->
+    <Version>0.2.0</Version>
     <!-- Nur deutsche Ressourcen ausliefern, spart Platz im self-contained Paket -->
     <SatelliteResourceLanguages>de</SatelliteResourceLanguages>
   </PropertyGroup>

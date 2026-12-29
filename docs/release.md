@@ -21,7 +21,8 @@ Tags mit Bindestrich (`v0.3.0-rc.1`) werden Vorabversionen; die findet der Hub n
 
 Versionen folgen Semantic Versioning. Der Hub installiert nur Versionen, die neuer sind als die laufende
 (`1.0.0-rc.1` ist älter als `1.0.0`). Eigene Builds ohne `VERSION` heißen `<Version aus Directory.Build.props>-<Commit>`
-und gelten als Vorabversion dieser Version.
+und gelten als Vorabversion dieser Version. Deshalb steht in `Directory.Build.props` immer die nächste geplante Version: nach
+dem Release `v0.2.0` auf `0.3.0` erhöhen. Sonst gilt ein eigener Build als älter als das installierte Release.
 
 ## Paket von Hand bauen
 

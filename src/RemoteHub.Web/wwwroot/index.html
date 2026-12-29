@@ -48,6 +48,29 @@
                     input.value = '';
                 }
             },
+            // Inhalt eines Textfelds in die Zwischenablage. Über http im Heimnetz fehlt navigator.clipboard
+            // (nur in sicheren Kontexten), dann markieren und execCommand
+            copy: async (id) => {
+                const element = document.getElementById(id);
+                if (!element) {
+                    return false;
+                }
+                if (navigator.clipboard && window.isSecureContext) {
+                    try {
+                        await navigator.clipboard.writeText(element.value);
+                        return true;
+                    } catch (e) {
+                        // weiter mit execCommand
+                    }
+                }
+                element.focus();
+                element.select();
+                try {
+                    return document.execCommand('copy');
+                } catch (e) {
+                    return false;
+                }
+            },
         };
     </script>
     <!-- Fester Name: die Platzhalter-Ersetzung (#[.{fingerprint}]) greift nicht, wenn der Server die App ausliefert -->

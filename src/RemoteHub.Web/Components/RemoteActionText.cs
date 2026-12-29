@@ -9,7 +9,7 @@ public static class RemoteActionText
     public static IReadOnlyList<RemoteActionKind> Kinds { get; } =
     [
         RemoteActionKind.Key, RemoteActionKind.Extra, RemoteActionKind.Keyboard, RemoteActionKind.Command,
-        RemoteActionKind.Scene, RemoteActionKind.AllOff, RemoteActionKind.None,
+        RemoteActionKind.Scene, RemoteActionKind.AllOff, RemoteActionKind.Event, RemoteActionKind.None,
     ];
 
     public static string KindLabel(RemoteActionKind kind) => kind switch
@@ -20,6 +20,7 @@ public static class RemoteActionText
         RemoteActionKind.Command => "Gerätebefehl",
         RemoteActionKind.Scene => "Szene starten",
         RemoteActionKind.AllOff => "Alles aus",
+        RemoteActionKind.Event => "Ereignis an FHEM/HA",
         _ => "Keine Wirkung",
     };
 

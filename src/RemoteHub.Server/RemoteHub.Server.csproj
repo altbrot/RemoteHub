@@ -27,6 +27,7 @@
     <ProjectReference Include="..\RemoteHub.Drivers.WebOs\RemoteHub.Drivers.WebOs.csproj" />
     <ProjectReference Include="..\RemoteHub.Gpio\RemoteHub.Gpio.csproj" />
     <ProjectReference Include="..\RemoteHub.Input\RemoteHub.Input.csproj" />
+    <ProjectReference Include="..\RemoteHub.Mqtt\RemoteHub.Mqtt.csproj" />
     <ProjectReference Include="..\RemoteHub.Web\RemoteHub.Web.csproj" />
   </ItemGroup>
 

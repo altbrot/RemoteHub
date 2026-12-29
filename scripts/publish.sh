@@ -18,7 +18,8 @@ else
   REV="$(git rev-parse --short HEAD 2>/dev/null || echo ohne-git)"
   git diff --quiet HEAD 2>/dev/null || REV="$REV-geaendert"
   RELEASE="$BASE-$REV"
-  VERSION_ARGS=()
+  # Auch im Programm als Vorabversion (0.2.0-85affa5), damit der Hub das Release 0.2.0 als neuer erkennt
+  VERSION_ARGS=(-p:Version="$RELEASE")
 fi
 
 # ReadyToRun ist im Server-Projekt gesetzt
